@@ -569,7 +569,7 @@ private fun loadPagedMetas(addon: Addon, type: String, catalogId: String, query:
     val pageSize = firstMetas.length().coerceAtLeast(1)
     for (page in 1..9) {
         val url = firstUrl + "?skip=" + (page * pageSize)
-        val next = runCatching { fetchJson(url).optJSONArray("metas") ?: JSONArray() }.getOrElse { break }
+        val next = try { fetchJson(url).optJSONArray("metas") ?: JSONArray() } catch (_: Exception) { break }
         if (next.length() == 0) break
         val before = results.size
         addPage(next)
