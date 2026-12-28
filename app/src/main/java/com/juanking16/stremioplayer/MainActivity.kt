@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -85,6 +86,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StremioPlayerApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -352,7 +354,6 @@ private fun VideoPlayer(url: String) {
                 setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                 setKeepContentOnPlayerReset(true)
                 setShutterBackgroundColor(android.graphics.Color.BLACK)
-                setSurfaceType(PlayerView.SURFACE_TYPE_TEXTURE_VIEW)
             } },
             modifier = Modifier.fillMaxWidth().height(220.dp)
         )
