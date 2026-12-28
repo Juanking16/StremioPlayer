@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -38,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +66,8 @@ import java.util.concurrent.TimeUnit
 private val Background = Color(0xFF0B0912)
 private val Panel = Color(0xFF171321)
 private val Purple = Color(0xFF9B6DFF)
+private val PurpleDeep = Color(0xFF4D267D)
+private val SurfaceSoft = Color(0xFF211B2D)
 private val Muted = Color(0xFFB9B2C9)
 private val White = Color.White
 private val http = OkHttpClient.Builder()
@@ -127,14 +132,30 @@ private fun StremioPlayerApp() {
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("STREMIOPLAYER", color = Purple, fontSize = 13.sp, letterSpacing = 3.sp, fontWeight = FontWeight.Bold)
-            Text("Tus complementos.\nTu reproductor.", color = White, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
-            Text("Instala complementos por URL. No hay proveedores preinstalados.", color = Muted, fontSize = 14.sp)
-            Button(onClick = { showSettings = !showSettings }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF393142))) {
-                Text(if (showSettings) "Cerrar ajustes" else "⚙ Ajustes")
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Box(modifier = Modifier.background(Brush.linearGradient(listOf(Purple, PurpleDeep)), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp)) {
+                        Text("S", color = White, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text("STREMIO", color = White, fontSize = 17.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Black)
+                        Text("PLAYER", color = Purple, fontSize = 10.sp, letterSpacing = 4.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Button(onClick = { showSettings = !showSettings }, colors = ButtonDefaults.buttonColors(containerColor = SurfaceSoft), border = BorderStroke(1.dp, Color(0xFF393044))) {
+                    Text(if (showSettings) "✕" else "⚙", color = White, fontSize = 17.sp)
+                }
+            }
+            Column(modifier = Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF34234D), Color(0xFF171321), Color(0xFF111019))), RoundedCornerShape(22.dp)).border(1.dp, Color(0xFF4A3765), RoundedCornerShape(22.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("TU CINE, A TU MANERA", color = Color(0xFFD6C1FF), fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+                Text("Descubre algo\nque valga la pena ver.", color = White, fontSize = 27.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold)
+                Text("Películas · Series · Anime", color = Muted, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${addons.size} complementos instalados", color = White, fontSize = 11.sp, modifier = Modifier.background(Color(0x553D2D55), RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
+                }
             }
             if (showSettings) {
-                Column(modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().background(SurfaceSoft, RoundedCornerShape(18.dp)).border(1.dp, Color(0xFF393044), RoundedCornerShape(18.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Ajustes de reproducción", color = White, fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -159,7 +180,7 @@ private fun StremioPlayerApp() {
                 }
             }
 
-            SectionTitle("1 · Administrar complementos")
+            SectionTitle("TUS COMPLEMENTOS")
             OutlinedTextField(
                 value = addonUrl,
                 onValueChange = { addonUrl = it },
@@ -195,7 +216,7 @@ private fun StremioPlayerApp() {
             } else {
                 addons.forEach { addon ->
                     Column(
-                        modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(14.dp),
+                        modifier = Modifier.fillMaxWidth().background(SurfaceSoft, RoundedCornerShape(18.dp)).border(1.dp, Color(0xFF393044), RoundedCornerShape(18.dp)).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(addon.name, color = White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
@@ -237,7 +258,7 @@ private fun StremioPlayerApp() {
                 }
             }
 
-            SectionTitle("2 · Catálogos")
+            SectionTitle("EXPLORAR CONTENIDO")
             Button(onClick = {
                 if (addons.isEmpty()) status = "Instala al menos un complemento."
                 else launchTask {
@@ -304,7 +325,7 @@ private fun StremioPlayerApp() {
                         }
                     }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text("Buscar") }
                 }
-                SectionTitle("Películas y series")
+                SectionTitle("RESULTADOS")
             }
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -353,8 +374,8 @@ private fun StremioPlayerApp() {
                 }
             }
             if (selectedItem != null) {
-                SectionTitle("Ficha")
-                Box(modifier = Modifier.fillMaxWidth().height(230.dp).background(Panel, RoundedCornerShape(14.dp))) {
+                SectionTitle("DETALLES")
+                Box(modifier = Modifier.fillMaxWidth().height(250.dp).background(Panel, RoundedCornerShape(18.dp)).border(1.dp, Color(0xFF49365F), RoundedCornerShape(18.dp))) {
                     selectedItem!!.poster?.let { poster ->
                         AsyncImage(model = poster, contentDescription = null, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.28f }, contentScale = ContentScale.Crop)
                     }
@@ -368,7 +389,7 @@ private fun StremioPlayerApp() {
             }
 
             if (selectedItem != null) {
-                SectionTitle("3 · Fuentes")
+                SectionTitle("FUENTES DISPONIBLES")
                 streams.forEachIndexed { index, stream ->
                     val title = stream.optString("title", stream.optString("name", "Fuente ${index + 1}"))
                     val url = stream.optString("url", "")
@@ -406,7 +427,7 @@ private fun StremioPlayerApp() {
             }
 
             if (playingUrl != null) {
-                SectionTitle("4 · Reproductor")
+                SectionTitle("REPRODUCTOR")
                 Box(modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(8.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         selectedItem?.poster?.let { poster ->
@@ -430,7 +451,7 @@ private fun StremioPlayerApp() {
 @Composable
 private fun SectionTitle(value: String) {
     Spacer(Modifier.height(6.dp))
-    Text(value, color = Purple, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    Text(value, color = Color(0xFFC5A8FF), fontSize = 11.sp, letterSpacing = 1.7.sp, fontWeight = FontWeight.Bold)
 }
 
 @Composable
