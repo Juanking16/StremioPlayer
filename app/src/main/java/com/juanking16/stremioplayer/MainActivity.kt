@@ -420,6 +420,7 @@ private fun StremioPlayerApp() {
                                 Text(if (loading) "Buscando…" else "${streams.size} fuentes", color = Muted, fontSize = 11.sp)
                             }
                             if (streams.isEmpty() && !loading) Text("No se encontraron fuentes compatibles para este título.", color = Muted, fontSize = 12.sp)
+                            if (!loading && status.isNotBlank()) Text(status, color = Muted, fontSize = 11.sp)
                             streams.forEachIndexed { index, stream ->
                                 val title = stream.optString("title", stream.optString("name", "Fuente ${index + 1}"))
                                 val url = stream.optString("url", "")
