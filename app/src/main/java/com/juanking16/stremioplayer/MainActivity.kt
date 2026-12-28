@@ -98,6 +98,20 @@ private data class Addon(
 )
 private data class CatalogItem(val type: String, val id: String, val name: String, val poster: String?, val description: String? = null, val year: String? = null, val genres: List<String> = emptyList(), val sourceCatalogName: String? = null, val sourceAddonId: String? = null)
 private data class EpisodeItem(val id: String, val title: String, val season: Int, val number: Int, val thumbnail: String? = null, val overview: String? = null)
+private data class DirectoryCategory(val name: String, val slug: String)
+private data class DirectoryAddon(
+    val uuid: String,
+    val name: String,
+    val description: String,
+    val manifestUrl: String,
+    val slug: String,
+    val stars: Int,
+    val nsfw: Boolean,
+    val categories: List<String>,
+    val configureUrl: String?,
+    val instances: List<DirectoryAddon> = emptyList(),
+    val documentation: String? = null
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -127,6 +141,14 @@ private fun StremioPlayerApp() {
     var status by remember { mutableStateOf("Añade la URL del manifiesto de un complemento.") }
     var loading by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var directoryAddons by remember { mutableStateOf<List<DirectoryAddon>>(emptyList()) }
+    var directoryCategories by remember { mutableStateOf<List<DirectoryCategory>>(emptyList()) }
+    var directorySearch by remember { mutableStateOf("") }
+    var directoryCategory by remember { mutableStateOf("") }
+    var directorySort by remember { mutableStateOf("createdAt") }
+    var directoryCursor by remember { mutableStateOf<String?>(null) }
+    var directoryHasMore by remember { mutableStateOf(false) }
+    var directorySelected by remember { mutableStateOf<DirectoryAddon?>(null) }
     var activeSection by remember { mutableStateOf("Todo") }
     var showSettings by remember { mutableStateOf(false) }
     val preferences = remember { context.getSharedPreferences("stremioplayer_settings", Context.MODE_PRIVATE) }
@@ -134,6 +156,13 @@ private fun StremioPlayerApp() {
     var showTorrentSources by remember { mutableStateOf(preferences.getBoolean("show_torrent_sources", true)) }
 
     LaunchedEffect(Unit) {
+        runCatching {
+            val loaded = withContext(Dispatchers.IO) { loadDirectoryCategories() to loadDirectoryAddons("", "", "createdAt", null) }
+            directoryCategories = loaded.first
+            directoryAddons = loaded.second.first
+            directoryCursor = loaded.second.second
+            directoryHasMore = directoryCursor != null
+        }
         if (!preferences.getBoolean("default_addons_seeded", false)) {
             val defaultManifestUrls = listOf(
                 "https://eb33844c60da-animeflv-stremio-addon.baby-beamup.club/manifest.json",
@@ -328,6 +357,155 @@ private fun StremioPlayerApp() {
     
     
             }
+            SectionTitle("DIRECTORIO DE COMPLEMENTOS")
+            Text("Explora complementos aprobados en stremio-addons.net", color = Muted, fontSize = 11.sp)
+            OutlinedTextField(
+                value = directorySearch,
+                onValueChange = { directorySearch = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Buscar complementos") },
+                singleLine = true
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = {
+                    launchTask {
+                        val result = withContext(Dispatchers.IO) { loadDirectoryAddons(directorySearch.trim(), directoryCategory, directorySort, null) }
+                        directoryAddons = result.first
+                        directoryCursor = result.second
+                        directoryHasMore = result.second != null
+                        directorySelected = null
+                    }
+                }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text("Buscar") }
+                Button(onClick = {
+                    directorySort = if (directorySort == "stars") "createdAt" else "stars"
+                    launchTask {
+                        val result = withContext(Dispatchers.IO) { loadDirectoryAddons(directorySearch.trim(), directoryCategory, directorySort, null) }
+                        directoryAddons = result.first
+                        directoryCursor = result.second
+                        directoryHasMore = result.second != null
+                    }
+                }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = SurfaceSoft)) {
+                    Text(if (directorySort == "stars") "Más recientes" else "Más populares")
+                }
+                Button(onClick = {
+                    launchTask {
+                        val result = withContext(Dispatchers.IO) { loadRisingDirectoryAddons(directoryCategory) }
+                        directoryAddons = result
+                        directoryCursor = null
+                        directoryHasMore = false
+                        directorySelected = null
+                    }
+                }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = SurfaceSoft)) { Text("En crecimiento") }
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                item {
+                    Button(onClick = {
+                        directoryCategory = ""
+                        launchTask {
+                            val result = withContext(Dispatchers.IO) { loadDirectoryAddons(directorySearch.trim(), "", directorySort, null) }
+                            directoryAddons = result.first
+                            directoryCursor = result.second
+                            directoryHasMore = result.second != null
+                        }
+                    }, colors = ButtonDefaults.buttonColors(containerColor = if (directoryCategory.isBlank()) Purple else SurfaceSoft)) { Text("Todas") }
+                }
+                items(directoryCategories) { category ->
+                    Button(onClick = {
+                        directoryCategory = category.slug
+                        launchTask {
+                            val result = withContext(Dispatchers.IO) { loadDirectoryAddons(directorySearch.trim(), category.slug, directorySort, null) }
+                            directoryAddons = result.first
+                            directoryCursor = result.second
+                            directoryHasMore = result.second != null
+                        }
+                    }, colors = ButtonDefaults.buttonColors(containerColor = if (directoryCategory == category.slug) Purple else SurfaceSoft)) {
+                        Text(category.name, maxLines = 1)
+                    }
+                }
+            }
+            directorySelected?.let { selected ->
+                Column(
+                    modifier = Modifier.fillMaxWidth().background(SurfaceSoft, RoundedCornerShape(16.dp)).border(1.dp, Color(0xFF393044), RoundedCornerShape(16.dp)).padding(15.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(selected.name, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(selected.description.ifBlank { "Sin descripción publicada." }, color = Muted, fontSize = 12.sp)
+                    Text("★ ${selected.stars}   ·   ${if (selected.nsfw) "18+" else "General"}", color = White, fontSize = 11.sp)
+                    Text("Manifiesto: ${selected.manifestUrl}", color = Muted, fontSize = 10.sp)
+                    selected.configureUrl?.let { Text("Configuración: $it", color = Muted, fontSize = 10.sp) }
+                    selected.documentation?.takeIf { it.isNotBlank() }?.let {
+                        Text("DOCUMENTACIÓN", color = Purple, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text(it.take(2500), color = Muted, fontSize = 10.sp)
+                    }
+                    if (selected.instances.isNotEmpty()) {
+                        Text("INSTANCIAS APROBADAS", color = Purple, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        selected.instances.forEach { instance ->
+                            Text("• ${instance.name}  ·  ★ ${instance.stars}", color = White, fontSize = 11.sp)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            launchTask {
+                                val installed = withContext(Dispatchers.IO) { installAddon(selected.manifestUrl) }
+                                if (addons.any { it.id == installed.id || it.manifestUrl == installed.manifestUrl }) {
+                                    status = "El complemento ya estaba instalado."
+                                } else {
+                                    addons = addons + installed
+                                    saveAddons(context, addons)
+                                    catalogItems = catalogItemsFor(addons)
+                                    status = "Instalado: ${installed.name}. Catálogos: ${installed.catalogs.size}; tipos con streams: ${installed.streamTypes.distinct().joinToString().ifBlank { "ninguno" }}."
+                                }
+                            }
+                        }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text("Instalar complemento") }
+                        Button(onClick = { directorySelected = null }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF393142))) { Text("Cerrar") }
+                    }
+                }
+            }
+            if (directoryAddons.isEmpty()) {
+                Text("No hay resultados cargados. Comprueba la conexión o cambia la búsqueda.", color = Muted, fontSize = 12.sp)
+            } else {
+                directoryAddons.forEach { entry ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Color(0xFF303030), RoundedCornerShape(14.dp)).padding(13.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(entry.name, color = White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(entry.description.ifBlank { entry.slug }, color = Muted, fontSize = 11.sp, maxLines = 3)
+                        Text("★ ${entry.stars}   ·   ${entry.categories.joinToString().ifBlank { "Sin categoría" }}   ·   ${if (entry.nsfw) "18+" else "General"}", color = Muted, fontSize = 10.sp)
+                        Text(if (entry.instances.isEmpty()) "Complemento principal" else "${entry.instances.size} instancias aprobadas", color = Muted, fontSize = 10.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                launchTask {
+                                    val detail = withContext(Dispatchers.IO) { loadDirectoryAddonDetail(entry.slug) }
+                                    directorySelected = detail
+                                }
+                            }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = SurfaceSoft)) { Text("Detalles") }
+                            Button(onClick = {
+                                directorySelected = entry
+                                launchTask {
+                                    val detail = withContext(Dispatchers.IO) { loadDirectoryAddonDetail(entry.slug) }
+                                    directorySelected = detail
+                                }
+                            }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text("Instalar") }
+                        }
+                    }
+                }
+                if (directoryHasMore && directoryCursor != null) {
+                    Button(onClick = {
+                        launchTask {
+                            val result = withContext(Dispatchers.IO) { loadDirectoryAddons(directorySearch.trim(), directoryCategory, directorySort, directoryCursor) }
+                            directoryAddons = directoryAddons + result.first
+                            directoryCursor = result.second
+                            directoryHasMore = result.second != null
+                        }
+                    }, enabled = !loading, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = SurfaceSoft)) {
+                        Text("Cargar más complementos")
+                    }
+                }
+            }
+            Text("Datos del directorio: stremio-addons.net", color = Muted, fontSize = 10.sp, modifier = Modifier.clickable {
+                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://stremio-addons.net"))) }
+            })
             SectionTitle("DESCUBRE")
             Button(onClick = {
                 if (addons.isEmpty()) status = "Instala al menos un complemento."
@@ -737,6 +915,69 @@ private fun FullscreenVideoPlayer(
                 modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp))
         }
     }
+}
+
+
+private const val ADDON_DIRECTORY_API = "https://stremio-addons.net/api/v0"
+
+private fun parseDirectoryAddon(json: JSONObject): DirectoryAddon {
+    val categories = json.optJSONArray("categories") ?: JSONArray()
+    val categoryNames = (0 until categories.length()).mapNotNull { i ->
+        categories.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() }
+    }
+    val instancesJson = json.optJSONArray("instances") ?: JSONArray()
+    val instances = (0 until instancesJson.length()).mapNotNull { i ->
+        instancesJson.optJSONObject(i)?.let { parseDirectoryAddon(it) }
+    }
+    return DirectoryAddon(
+        uuid = json.optString("uuid"),
+        name = json.optJSONObject("manifest")?.optString("name")?.takeIf { it.isNotBlank() } ?: json.optString("slug"),
+        description = json.optJSONObject("manifest")?.optString("description").orEmpty(),
+        manifestUrl = json.optString("manifestUrl"),
+        slug = json.optString("slug"),
+        stars = json.optInt("stars"),
+        nsfw = json.optBoolean("nsfw"),
+        categories = categoryNames,
+        configureUrl = json.optString("configureUrl").takeIf { it.isNotBlank() && it != "null" },
+        instances = instances
+    )
+}
+
+private fun loadDirectoryCategories(): List<DirectoryCategory> {
+    val json = fetchJson("$ADDON_DIRECTORY_API/categories")
+    val array = json.optJSONArray("categories") ?: JSONArray()
+    return (0 until array.length()).mapNotNull { i ->
+        val item = array.optJSONObject(i) ?: return@mapNotNull null
+        val name = item.optString("name")
+        val slug = item.optString("slug")
+        if (name.isBlank() || slug.isBlank() || slug.equals("nsfw", true)) null else DirectoryCategory(name, slug)
+    }
+}
+
+private fun loadDirectoryAddons(search: String, category: String, sort: String, cursor: String?): Pair<List<DirectoryAddon>, String?> {
+    val params = mutableListOf("limit=30", "sort_by=$sort", "order=desc", "nsfw=exclude")
+    if (search.isNotBlank()) params += "search=" + Uri.encode(search)
+    if (category.isNotBlank()) params += "category=" + Uri.encode(category)
+    if (!cursor.isNullOrBlank()) params += "cursor=" + Uri.encode(cursor)
+    val json = fetchJson("$ADDON_DIRECTORY_API/addons?" + params.joinToString("&"))
+    val array = json.optJSONArray("addons") ?: JSONArray()
+    val rows = (0 until array.length()).mapNotNull { i -> array.optJSONObject(i)?.let { parseDirectoryAddon(it) } }
+    val pagination = json.optJSONObject("pagination")
+    val next = pagination?.optString("nextCursor")?.takeIf { it.isNotBlank() && it != "null" }
+    return rows to next
+}
+
+private fun loadRisingDirectoryAddons(category: String): List<DirectoryAddon> {
+    val params = mutableListOf("limit=30", "nsfw=exclude")
+    if (category.isNotBlank()) params += "category=" + Uri.encode(category)
+    val json = fetchJson("$ADDON_DIRECTORY_API/rising?" + params.joinToString("&"))
+    val array = json.optJSONArray("addons") ?: JSONArray()
+    return (0 until array.length()).mapNotNull { i -> array.optJSONObject(i)?.let { parseDirectoryAddon(it) } }
+}
+
+private fun loadDirectoryAddonDetail(slug: String): DirectoryAddon {
+    val json = fetchJson("$ADDON_DIRECTORY_API/addons/" + Uri.encode(slug))
+    return parseDirectoryAddon(json).copy(documentation = json.optString("documentation").takeIf { it.isNotBlank() && it != "null" })
 }
 
 private fun installAddon(input: String): Addon {
