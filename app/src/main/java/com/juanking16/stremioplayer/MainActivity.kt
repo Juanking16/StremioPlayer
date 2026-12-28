@@ -85,6 +85,7 @@ private fun StremioPlayerApp() {
     var selectedAddon by remember { mutableStateOf<Addon?>(null) }
     var selectedCatalog by remember { mutableStateOf<CatalogRef?>(null) }
     var catalogItems by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
+    var metaItems by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
     var selectedItem by remember { mutableStateOf<CatalogItem?>(null) }
     var streams by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var playingUrl by remember { mutableStateOf<String?>(null) }
@@ -161,6 +162,7 @@ private fun StremioPlayerApp() {
                                     launchTask {
                                         val catalogs = withContext(Dispatchers.IO) { loadCatalogItems(addon) }
                                         catalogItems = catalogs
+                                        metaItems = emptyList()
                                         status = if (catalogs.isEmpty()) "El complemento no publicó catálogos compatibles." else "Catálogos cargados desde ${addon.name}."
                                     }
                                 },
@@ -174,6 +176,7 @@ private fun StremioPlayerApp() {
                                     if (selectedAddon?.manifestUrl == addon.manifestUrl) {
                                         selectedAddon = null
                                         catalogItems = emptyList()
+                                        metaItems = emptyList()
                                         streams = emptyList()
                                     }
                                     status = "Complemento eliminado."
@@ -197,7 +200,7 @@ private fun StremioPlayerApp() {
                                 val result = withContext(Dispatchers.IO) {
                                     loadMetaItems(selectedAddon ?: return@withContext emptyList(), item)
                                 }
-                                catalogItems = result
+                                metaItems = result
                                 status = "Resultados: ${result.size}"
                             }
                         },
@@ -210,7 +213,7 @@ private fun StremioPlayerApp() {
             }
 
             if (selectedCatalog != null) SectionTitle("Resultados")
-            catalogItems.filter { it.type == "meta-result" }.forEach { item ->
+            metaItems.forEach { item ->
                 Button(
                     onClick = {
                         selectedItem = item
@@ -230,7 +233,7 @@ private fun StremioPlayerApp() {
                 streams.forEachIndexed { index, stream ->
                     val title = stream.optString("title", stream.optString("name", "Fuente ${index + 1}"))
                     val url = stream.optString("url", "")
-                    val infoHash = stream.optString(" infoHash", stream.optString("infoHash", ""))
+                    val infoHash = stream.optString("infoHash", "")
                     Column(
                         modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -314,24 +317,8 @@ private fun installAddon(input: String): Addon {
     return Addon(baseUrl, manifestUrl, id, name, catalogs)
 }
 
-private fun loadCatalogItems(addon: Addon): List<CatalogItem> {
-    val result = mutableListOf<CatalogItem>()
-    addon.catalogs.forEach { catalog ->
-        val url = "${addon.baseUrl}/catalog/${catalog.type}/${catalog.id}.json"
-        val json = fetchJson(url)
-        val metas = json.optJSONArray("metas") ?: JSONArray()
-        for (i in 0 until metas.length()) {
-            val meta = metas.optJSONObject(i) ?: continue
-            result += CatalogItem(
-                meta.optString("type", catalog.type),
-                meta.optString("id"),
-                meta.optString("name", "Sin título"),
-                meta.optString("poster").takeIf { it.isNotBlank() }
-            )
-        }
-    }
-    return result
-}
+private fun loadCatalogItems(addon: Addon): List<CatalogItem> =
+    addon.catalogs.map { CatalogItem(it.type, it.id, it.name, null) }
 
 private fun loadMetaItems(addon: Addon, catalog: CatalogItem): List<CatalogItem> {
     val encodedId = Uri.encode(catalog.id)
