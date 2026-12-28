@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -401,10 +402,13 @@ private fun StremioPlayerApp() {
             }
             if (selectedItem != null) {
                 val item = selectedItem!!
-                Dialog(onDismissRequest = { selectedItem = null; streams = emptyList(); playingUrl = null }) {
-                    Surface(modifier = Modifier.fillMaxWidth().heightIn(max = 680.dp), color = Panel, shape = RoundedCornerShape(18.dp)) {
-                        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(modifier = Modifier.fillMaxWidth().height(210.dp).background(Background, RoundedCornerShape(12.dp))) {
+                Dialog(
+                    onDismissRequest = { selectedItem = null; streams = emptyList(); playingUrl = null },
+                    properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+                ) {
+                    Surface(modifier = Modifier.fillMaxSize(), color = Background, shape = RoundedCornerShape(0.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(modifier = Modifier.fillMaxWidth().height(360.dp).background(Background, RoundedCornerShape(8.dp))) {
                                 item.poster?.let { AsyncImage(model = it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                                 Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF0080808)))))
                                 Text("✕", color = White, fontSize = 20.sp, modifier = Modifier.align(Alignment.TopEnd).clickable { selectedItem = null; streams = emptyList(); playingUrl = null }.padding(12.dp))
