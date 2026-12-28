@@ -688,7 +688,7 @@ private fun loadMetaEpisodes(addon: Addon, item: CatalogItem): List<EpisodeItem>
     }.sortedWith(compareBy<EpisodeItem> { it.season }.thenBy { it.number })
 }
 
-private fun loadPagedMetas(addon: Addon, type: String, catalogId: String, query: String?, catalogName: String): List<CatalogItem> {
+private fun loadPagedMetas(addon: Addon, type: String, catalogId: String, query: String?, catalogName: String, maxPages: Int = 99): List<CatalogItem> {
     val encodedId = Uri.encode(catalogId)
     val encodedQuery = query?.let { "/search=" + Uri.encode(it) } ?: ""
     val firstUrl = addon.baseUrl + "/catalog/" + type + "/" + encodedId + encodedQuery + ".json"
@@ -712,7 +712,7 @@ private fun loadPagedMetas(addon: Addon, type: String, catalogId: String, query:
     }
     addPage(firstMetas)
     val pageSize = firstMetas.length().coerceAtLeast(1)
-    for (page in 1..99) {
+    for (page in 1..maxPages.coerceAtLeast(1)) {
         val url = firstUrl + "?skip=" + (page * pageSize)
         val next = try { fetchJson(url).optJSONArray("metas") ?: JSONArray() } catch (_: Exception) { break }
         if (next.length() == 0) break
@@ -772,7 +772,6 @@ private fun searchAcrossAddons(addons: List<Addon>, query: String, section: Stri
                         catalog.type.equals("anime", true) || animeCatalog
                 }
                 if (!shouldSearch) return@catalogLoop
-                if (catalog.extras.isNotEmpty() && catalog.extras.none { it.name.equals("search", true) }) return@catalogLoop
                 runCatching { loadPagedMetas(addon, catalog.type, catalog.id, term, catalog.name) }
                     .getOrDefault(emptyList()).forEach { item ->
                         val tagged = if (animeCatalog) item.copy(sourceCatalogName = "Anime · " + (item.sourceCatalogName ?: catalog.name)) else item
@@ -784,7 +783,38 @@ private fun searchAcrossAddons(addons: List<Addon>, query: String, section: Stri
     }
 
     val exact = searchTerm(query)
-    if (exact.isNotEmpty() || query.length < 5) return exact
+    if (exact.isNotEmpty()) return exact
+
+    // Some addons omit the "search" extra despite accepting search URLs; when that
+    // endpoint yields nothing, inspect a bounded number of catalog pages locally.
+    val normalizedQuery = normalizeSearchText(query)
+    val localMatches = linkedMapOf<String, CatalogItem>()
+    addons.forEach { addon ->
+        addon.catalogs.forEach catalogLoop@ { catalog ->
+            val animeCatalog = isAnimeCatalog(catalog)
+            val eligible = when (section) {
+                "Películas" -> catalog.type.equals("movie", true)
+                "Series" -> catalog.type.equals("series", true)
+                "Anime" -> animeCatalog || catalog.type.equals("series", true) || catalog.type.equals("movie", true) || catalog.type.equals("anime", true)
+                else -> catalog.type.equals("movie", true) || catalog.type.equals("series", true) || catalog.type.equals("anime", true) || animeCatalog
+            }
+            if (!eligible) return@catalogLoop
+            val items = runCatching { loadPagedMetas(addon, catalog.type, catalog.id, null, catalog.name, maxPages = 8) }
+                .getOrDefault(emptyList())
+            items.forEach { item ->
+                val tagged = if (animeCatalog) item.copy(sourceCatalogName = "Anime · " + (item.sourceCatalogName ?: catalog.name)) else item
+                val normalizedTitle = normalizeSearchText(tagged.name)
+                val matches = normalizedTitle.contains(normalizedQuery) ||
+                    (query.length >= 5 && titleSimilarity(query, tagged.name) >= 0.72)
+                if (matches && (section != "Anime" || isAnimeItem(tagged))) {
+                    localMatches[addon.id + "|" + tagged.type + "|" + tagged.id] = tagged
+                }
+            }
+        }
+    }
+    if (localMatches.isNotEmpty()) return localMatches.values.toList()
+
+    if (query.length < 5) return emptyList()
     // Generic typo fallback: query a shorter prefix, then rank titles by edit distance.
     val prefixLength = (query.length - 3).coerceAtLeast(3)
     return searchTerm(query.take(prefixLength))
