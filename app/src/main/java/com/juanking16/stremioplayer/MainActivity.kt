@@ -772,27 +772,53 @@ private fun FullscreenVideoPlayer(
     var playbackError by remember(url) { mutableStateOf<String?>(null) }
     val player = remember(url, headers) {
         val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+        // Keep addon-provided headers (especially Referer/Origin) and add a fallback UA only when absent.
+        val requestHeaders = headers.toMutableMap()
+        if (requestHeaders.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+            requestHeaders["User-Agent"] = "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36"
+        }
         val httpFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(30_000)
-            .setDefaultRequestProperties(headers)
+            .setUserAgent(requestHeaders.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value)
+            .setDefaultRequestProperties(requestHeaders)
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
         ExoPlayer.Builder(context, renderers).setMediaSourceFactory(mediaSourceFactory).build().apply {
             addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
-                    val detail = error.cause?.message?.takeIf { it.isNotBlank() }
-                        ?: error.message?.takeIf { it.isNotBlank() }
-                        ?: "El dispositivo no pudo abrir o decodificar esta fuente."
-                    playbackError = "${error.errorCodeName}: $detail"
+                    var cause: Throwable? = error
+                    var detail: String? = null
+                    var httpCode: Int? = null
+                    while (cause != null) {
+                        if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                            httpCode = cause.responseCode
+                            detail = cause.message
+                            break
+                        }
+                        if (detail.isNullOrBlank()) detail = cause.message
+                        cause = cause.cause
+                    }
+                    val diagnosis = when (httpCode) {
+                        401, 403 -> "HTTP $httpCode: el servidor rechazó la solicitud. Revisa Referer/Origin, User-Agent o caducidad del enlace."
+                        404, 410 -> "HTTP $httpCode: el enlace no existe o ha caducado."
+                        429 -> "HTTP 429: el servidor limitó las solicitudes."
+                        null -> detail ?: "No se pudo abrir la fuente. Puede ser una página HTML/iframe, un manifiesto inválido o un códec no compatible."
+                        else -> "HTTP $httpCode: ${detail ?: "respuesta del servidor"}"
+                    }
+                    playbackError = "${error.errorCodeName}: $diagnosis"
+                    android.util.Log.e("StremioPlayer", "Playback failed: ${error.errorCodeName}; HTTP=$httpCode; url=${url.substringBefore("?")}", error)
                 }
             })
-            val lowerUrl = url.substringBefore("?").lowercase()
+            val parsedUri = Uri.parse(url)
+            val pathLower = (parsedUri.path.orEmpty() + "?" + parsedUri.query.orEmpty()).lowercase()
             val mediaItem = MediaItem.Builder().setUri(url).apply {
                 when {
-                    lowerUrl.endsWith(".m3u8") -> setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
-                    lowerUrl.endsWith(".mpd") -> setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+                    pathLower.contains(".m3u8") || pathLower.contains("format=m3u8") ||
+                        pathLower.contains("type=hls") -> setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                    pathLower.contains(".mpd") || pathLower.contains("format=mpd") ||
+                        pathLower.contains("type=dash") -> setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
                 }
             }.build()
             setMediaItem(mediaItem)
