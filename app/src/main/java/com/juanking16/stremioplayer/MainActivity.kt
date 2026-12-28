@@ -156,8 +156,26 @@ private fun StremioPlayerApp() {
                         Text("STREMIO PLAYER", color = Muted, fontSize = 8.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                Button(onClick = { showSettings = !showSettings }, colors = ButtonDefaults.buttonColors(containerColor = SurfaceSoft), border = BorderStroke(1.dp, Color(0xFF393044))) {
-                    Text(if (showSettings) "✕" else "⚙", color = White, fontSize = 17.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = {
+                            val query = searchQuery.trim()
+                            if (query.isBlank()) status = "Escribe un título en el campo de búsqueda."
+                            else if (addons.isEmpty()) status = "Instala al menos un complemento."
+                            else launchTask {
+                                val result = withContext(Dispatchers.IO) { searchAcrossAddons(addons, query, activeSection) }
+                                metaItems = result
+                                selectedItem = null
+                                streams = emptyList()
+                                status = "Se encontraron " + result.size + " títulos en los catálogos consultados."
+                            }
+                        },
+                        enabled = !loading,
+                        colors = ButtonDefaults.buttonColors(containerColor = Purple)
+                    ) { Text("⌕  Buscar", color = White) }
+                    Button(onClick = { showSettings = !showSettings }, colors = ButtonDefaults.buttonColors(containerColor = SurfaceSoft), border = BorderStroke(1.dp, Color(0xFF393044))) {
+                        Text(if (showSettings) "✕" else "⚙", color = White, fontSize = 17.sp)
+                    }
                 }
             }
             Box(modifier = Modifier.fillMaxWidth().height(300.dp).background(Panel, RoundedCornerShape(4.dp))) {
@@ -345,21 +363,13 @@ private fun StremioPlayerApp() {
             }
 
             SectionTitle("BUSCAR EN TODOS LOS COMPLEMENTOS")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, modifier = Modifier.weight(1f), label = { Text("Película, serie o anime") }, singleLine = true)
-                Button(onClick = {
-                    val query = searchQuery.trim()
-                    if (query.isBlank()) status = "Escribe un título para buscar."
-                    else if (addons.isEmpty()) status = "Instala al menos un complemento."
-                    else launchTask {
-                        val result = withContext(Dispatchers.IO) { searchAcrossAddons(addons, query, activeSection) }
-                        metaItems = result
-                        selectedItem = null
-                        streams = emptyList()
-                        status = "Se encontraron " + result.size + " títulos en los catálogos consultados."
-                    }
-                }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text("Buscar") }
-            }
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Película, serie o anime") },
+                singleLine = true
+            )
             val visibleItems = metaItems.filter { item ->
                 when (activeSection) {
                     "Películas" -> item.type.equals("movie", true)
