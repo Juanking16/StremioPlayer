@@ -536,13 +536,23 @@ private fun StremioPlayerApp() {
                                     } else Text("Fuente sin URL directa compatible.", color = Muted, fontSize = 11.sp)
                                 }
                             }
-                            if (playingUrl != null) {
-                                Text("REPRODUCTOR", color = Color(0xFFFF5252), fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
-                                VideoPlayer(url = playingUrl!!, autoPlay = autoPlay, headers = playingHeaders)
-                                Button(onClick = { playingUrl = null }, colors = ButtonDefaults.buttonColors(containerColor = SurfaceSoft), modifier = Modifier.fillMaxWidth()) { Text("Cerrar reproductor") }
-                            }
+
                         }
                     }
+                }
+            }
+
+            if (playingUrl != null) {
+                Dialog(
+                    onDismissRequest = { playingUrl = null },
+                    properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+                ) {
+                    FullscreenVideoPlayer(
+                        url = playingUrl!!,
+                        autoPlay = autoPlay,
+                        headers = playingHeaders,
+                        onClose = { playingUrl = null }
+                    )
                 }
             }
 
@@ -559,8 +569,14 @@ private fun SectionTitle(value: String) {
 }
 
 @Composable
-private fun VideoPlayer(url: String, autoPlay: Boolean, headers: Map<String, String> = emptyMap()) {
+private fun FullscreenVideoPlayer(
+    url: String,
+    autoPlay: Boolean,
+    headers: Map<String, String> = emptyMap(),
+    onClose: () -> Unit
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
     var playbackError by remember(url) { mutableStateOf<String?>(null) }
     val player = remember(url, headers) {
         val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
@@ -593,8 +609,22 @@ private fun VideoPlayer(url: String, autoPlay: Boolean, headers: Map<String, Str
             playWhenReady = autoPlay
         }
     }
-    DisposableEffect(player) { onDispose { player.release() } }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    DisposableEffect(player, view) {
+        val oldVisibility = view.systemUiVisibility
+        view.systemUiVisibility = (
+            android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            )
+        onDispose {
+            view.systemUiVisibility = oldVisibility
+            player.release()
+        }
+    }
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = { viewContext -> PlayerView(viewContext).apply {
                 this.player = player
@@ -602,11 +632,23 @@ private fun VideoPlayer(url: String, autoPlay: Boolean, headers: Map<String, Str
                 setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                 setKeepContentOnPlayerReset(true)
                 setShutterBackgroundColor(android.graphics.Color.BLACK)
+                setControllerAutoShow(true)
             } },
             update = { it.player = player },
-            modifier = Modifier.fillMaxWidth().height(220.dp)
+            modifier = Modifier.fillMaxSize()
         )
-        playbackError?.let { Text(it, color = Color(0xFFFF8A8A), fontSize = 12.sp) }
+        Text(
+            "✕",
+            color = White,
+            fontSize = 20.sp,
+            modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)
+                .background(Color(0x66000000), RoundedCornerShape(24.dp))
+                .clickable(onClick = onClose).padding(horizontal = 13.dp, vertical = 8.dp)
+        )
+        playbackError?.let {
+            Text(it, color = Color(0xFFFF8A8A), fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp))
+        }
     }
 }
 
@@ -782,12 +824,22 @@ private fun searchAcrossAddons(addons: List<Addon>, query: String, section: Stri
         return results.values.toList()
     }
 
-    val exact = searchTerm(query)
-    if (exact.isNotEmpty()) return exact
-
-    // Some addons omit the "search" extra despite accepting search URLs; when that
-    // endpoint yields nothing, inspect a bounded number of catalog pages locally.
     val normalizedQuery = normalizeSearchText(query)
+    val queryVariants = linkedSetOf(query.trim())
+    val punctuationFree = query.replace(Regex("[^\\p{L}\\p{N} ]"), " ").replace(Regex("\\s+"), " ").trim()
+    if (punctuationFree.isNotBlank()) queryVariants += punctuationFree
+    val firstWord = punctuationFree.split(" ").firstOrNull().orEmpty()
+    if (firstWord.length >= 4 && !firstWord.equals(query, true)) queryVariants += firstWord
+
+    val endpointMatches = linkedMapOf<String, CatalogItem>()
+    queryVariants.forEach { term ->
+        searchTerm(term).forEach { item ->
+            endpointMatches[item.sourceAddonId + "|" + item.type + "|" + item.id] = item
+        }
+    }
+    if (endpointMatches.isNotEmpty()) return endpointMatches.values.toList()
+
+    // Fallback for addons without functional search endpoints: inspect deeper pages.
     val localMatches = linkedMapOf<String, CatalogItem>()
     addons.forEach { addon ->
         addon.catalogs.forEach catalogLoop@ { catalog ->
@@ -799,12 +851,13 @@ private fun searchAcrossAddons(addons: List<Addon>, query: String, section: Stri
                 else -> catalog.type.equals("movie", true) || catalog.type.equals("series", true) || catalog.type.equals("anime", true) || animeCatalog
             }
             if (!eligible) return@catalogLoop
-            val items = runCatching { loadPagedMetas(addon, catalog.type, catalog.id, null, catalog.name, maxPages = 8) }
+            val items = runCatching { loadPagedMetas(addon, catalog.type, catalog.id, null, catalog.name, maxPages = 24) }
                 .getOrDefault(emptyList())
             items.forEach { item ->
                 val tagged = if (animeCatalog) item.copy(sourceCatalogName = "Anime · " + (item.sourceCatalogName ?: catalog.name)) else item
                 val normalizedTitle = normalizeSearchText(tagged.name)
                 val matches = normalizedTitle.contains(normalizedQuery) ||
+                    normalizedQuery.contains(normalizedTitle) ||
                     (query.length >= 5 && titleSimilarity(query, tagged.name) >= 0.72)
                 if (matches && (section != "Anime" || isAnimeItem(tagged))) {
                     localMatches[addon.id + "|" + tagged.type + "|" + tagged.id] = tagged
@@ -815,7 +868,6 @@ private fun searchAcrossAddons(addons: List<Addon>, query: String, section: Stri
     if (localMatches.isNotEmpty()) return localMatches.values.toList()
 
     if (query.length < 5) return emptyList()
-    // Generic typo fallback: query a shorter prefix, then rank titles by edit distance.
     val prefixLength = (query.length - 3).coerceAtLeast(3)
     return searchTerm(query.take(prefixLength))
         .map { it to titleSimilarity(query, it.name) }
