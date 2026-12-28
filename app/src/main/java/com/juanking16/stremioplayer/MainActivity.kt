@@ -629,7 +629,7 @@ private fun StremioPlayerApp() {
                                             }
                                         }
                                     }
-                                    Text("TEMPORADA $visibleSeason · \${seasonEpisodes.size} CAPÍTULOS", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
+                                    Text("TEMPORADA $visibleSeason · ${seasonEpisodes.size} CAPÍTULOS", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
                                     seasonEpisodes.forEach { episode ->
                                         val episodeSelected = selectedEpisode?.id == episode.id
                                         Row(
@@ -642,7 +642,7 @@ private fun StremioPlayerApp() {
                                                     streams = emptyList()
                                                     playingUrl = null
                                                     launchTask {
-                                                        val episodeItem = CatalogItem("series", episode.id, episode.title, episode.thumbnail, episode.overview, sourceCatalogName = item.sourceCatalogName, sourceAddonId = item.sourceAddonId)
+                                                        val episodeItem = CatalogItem(item.type, episode.id, episode.title, episode.thumbnail, episode.overview, sourceCatalogName = item.sourceCatalogName, sourceAddonId = item.sourceAddonId)
                                                         val found = withContext(Dispatchers.IO) {
                                                             addons.filter { supportsStream(it, episodeItem) }.flatMap { sourceAddon ->
                                                                 runCatching { loadStreams(sourceAddon, episodeItem).map { stream ->
@@ -651,7 +651,7 @@ private fun StremioPlayerApp() {
                                                             }
                                                         }
                                                         streams = found
-                                                        status = if (found.isEmpty()) "No hay fuentes para \${episode.title}." else "Fuentes encontradas: \${found.size} para \${episode.title}."
+                                                        status = if (found.isEmpty()) "No hay fuentes para ${episode.title}." else "Fuentes encontradas: ${found.size} para ${episode.title}."
                                                         detailScrollState.animateScrollTo(0)
                                                     }
                                                 }
@@ -676,11 +676,11 @@ private fun StremioPlayerApp() {
                                                 )
                                             }
                                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                Text("E\${episode.number}  \${episode.title}", color = White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 2)
+                                                Text("E${episode.number}  ${episode.title}", color = White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 2)
                                                 episode.overview?.takeIf { it.isNotBlank() }?.let {
                                                     Text(it, color = Muted, fontSize = 10.sp, maxLines = 2)
                                                 }
-                                                Text(if (episodeSelected) "SELECCIONADO" else "T\${episode.season} · Episodio \${episode.number}", color = if (episodeSelected) Color(0xFFFF8A8A) else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                                Text(if (episodeSelected) "SELECCIONADO" else "T${episode.season} · Episodio ${episode.number}", color = if (episodeSelected) Color(0xFFFF8A8A) else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                             }
                                             Text(if (episodeSelected) "✓" else "▶", color = if (episodeSelected) Purple else Muted, fontSize = 15.sp)
                                         }
