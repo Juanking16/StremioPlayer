@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -131,6 +132,30 @@ private fun StremioPlayerApp() {
     val preferences = remember { context.getSharedPreferences("stremioplayer_settings", Context.MODE_PRIVATE) }
     var autoPlay by remember { mutableStateOf(preferences.getBoolean("auto_play", true)) }
     var showTorrentSources by remember { mutableStateOf(preferences.getBoolean("show_torrent_sources", true)) }
+
+    LaunchedEffect(Unit) {
+        if (!preferences.getBoolean("default_addons_seeded", false)) {
+            val defaultManifestUrls = listOf(
+                "https://eb33844c60da-animeflv-stremio-addon.baby-beamup.club/manifest.json",
+                "https://addonlatam.duckdns.org/Gi-Ipl_szz0ltFgZvyLWfWjp/manifest.json"
+            )
+            val installed = withContext(Dispatchers.IO) {
+                defaultManifestUrls.mapNotNull { url -> runCatching { installAddon(url) }.getOrNull() }
+            }
+            if (installed.isNotEmpty()) {
+                val merged = (addons + installed).distinctBy { it.id }
+                addons = merged
+                saveAddons(context, merged)
+                catalogItems = catalogItemsFor(merged)
+            }
+            if (installed.size == defaultManifestUrls.size) {
+                preferences.edit().putBoolean("default_addons_seeded", true).apply()
+                status = "Complementos predeterminados instalados."
+            } else {
+                status = "No se pudieron validar todos los complementos predeterminados. Se volverá a intentar al abrir la app."
+            }
+        }
+    }
 
     fun launchTask(task: suspend () -> Unit) {
         scope.launch {
