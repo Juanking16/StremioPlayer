@@ -110,7 +110,7 @@ private fun StremioPlayerApp() {
     var addonUrl by remember { mutableStateOf("") }
     var selectedAddon by remember { mutableStateOf<Addon?>(null) }
     var selectedCatalog by remember { mutableStateOf<CatalogRef?>(null) }
-    var catalogItems by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
+    var catalogItems by remember { mutableStateOf(catalogItemsFor(addons)) }
     var catalogSources by remember { mutableStateOf<Map<String, Addon>>(emptyMap()) }
     var metaItems by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
     var selectedItem by remember { mutableStateOf<CatalogItem?>(null) }
@@ -218,6 +218,7 @@ private fun StremioPlayerApp() {
                             } else {
                                 addons = addons + addon
                                 saveAddons(context, addons)
+                                catalogItems = catalogItemsFor(addons)
                                 addonUrl = ""
                                 status = "Complemento instalado: ${addon.name}"
                             }
@@ -260,6 +261,7 @@ private fun StremioPlayerApp() {
                                     onClick = {
                                         addons = addons.filterNot { it.manifestUrl == addon.manifestUrl }
                                         saveAddons(context, addons)
+                                        catalogItems = catalogItemsFor(addons)
                                         if (selectedAddon?.manifestUrl == addon.manifestUrl) {
                                             selectedAddon = null
                                             catalogItems = emptyList()
@@ -557,6 +559,9 @@ private fun installAddon(input: String): Addon {
 
 private fun loadCatalogItems(addon: Addon): List<CatalogItem> =
     addon.catalogs.map { CatalogItem(it.type, it.id, it.name, null, sourceCatalogName = it.name, sourceAddonId = addon.id) }
+
+private fun catalogItemsFor(addons: List<Addon>): List<CatalogItem> =
+    addons.flatMap { addon -> loadCatalogItems(addon) }
 
 private fun loadMetaItems(addon: Addon, catalog: CatalogItem): List<CatalogItem> =
     loadPagedMetas(addon, catalog.type, catalog.id, null, catalog.name)
