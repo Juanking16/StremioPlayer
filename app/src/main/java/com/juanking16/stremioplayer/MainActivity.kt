@@ -129,6 +129,7 @@ private fun StremioPlayerApp() {
     var searchQuery by remember { mutableStateOf("") }
     var activeSection by remember { mutableStateOf("Todo") }
     var showSettings by remember { mutableStateOf(false) }
+    var showAddonDirectory by remember { mutableStateOf(false) }
     val preferences = remember { context.getSharedPreferences("stremioplayer_settings", Context.MODE_PRIVATE) }
     var autoPlay by remember { mutableStateOf(preferences.getBoolean("auto_play", true)) }
     var showTorrentSources by remember { mutableStateOf(preferences.getBoolean("show_torrent_sources", true)) }
@@ -256,6 +257,11 @@ private fun StremioPlayerApp() {
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceSoft)
                 ) { Text("Abrir directorio oficial de complementos") }
+                Button(
+                    onClick = { showAddonDirectory = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF303030))
+                ) { Text("Explorar complementos dentro de la app") }
                 OutlinedTextField(
                     value = addonUrl,
                     onValueChange = { addonUrl = it },
@@ -650,6 +656,26 @@ private fun StremioPlayerApp() {
                         onClose = { playingUrl = null }
                     )
                 }
+            }
+
+            if (showAddonDirectory) {
+                AddonDirectoryDialog(
+                    onDismiss = { showAddonDirectory = false },
+                    installedManifestUrls = addons.map { it.manifestUrl }.toSet(),
+                    onInstall = { manifestUrl ->
+                        launchTask {
+                            val addon = withContext(Dispatchers.IO) { installAddon(manifestUrl) }
+                            if (addons.any { it.id == addon.id || it.manifestUrl == addon.manifestUrl }) {
+                                status = "Ese complemento ya está instalado."
+                            } else {
+                                addons = addons + addon
+                                saveAddons(context, addons)
+                                catalogItems = catalogItemsFor(addons)
+                                status = "Complemento instalado: ${addon.name}"
+                            }
+                        }
+                    }
+                )
             }
 
             Text(status, color = Muted, fontSize = 12.sp)
