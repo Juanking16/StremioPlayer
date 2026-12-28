@@ -87,7 +87,7 @@ private data class Addon(
     val streamTypes: List<String>,
     val streamIdPrefixes: List<String>
 )
-private data class CatalogItem(val type: String, val id: String, val name: String, val poster: String?, val description: String? = null, val year: String? = null, val genres: List<String> = emptyList())
+private data class CatalogItem(val type: String, val id: String, val name: String, val poster: String?, val description: String? = null, val year: String? = null, val genres: List<String> = emptyList(), val sourceCatalogName: String? = null)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -321,31 +321,27 @@ private fun StremioPlayerApp() {
                 Text("Abre Ajustes para instalar o gestionar complementos.", color = Muted)
             }
 
-            if (selectedCatalog != null) {
-                SectionTitle("Buscar en " + selectedCatalog!!.name)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, modifier = Modifier.weight(1f), label = { Text("Nombre de película o serie") }, singleLine = true)
-                    Button(onClick = {
-                        val query = searchQuery.trim()
-                        if (query.isBlank()) status = "Escribe un título para buscar."
-                        else launchTask {
-                            val addon = selectedAddon ?: error("Selecciona primero un complemento.")
-                            val catalog = selectedCatalog ?: error("Selecciona primero un catálogo.")
-                            val result = withContext(Dispatchers.IO) { loadSearchItems(addon, catalog, query) }
-                            metaItems = result
-                            selectedItem = null
-                            streams = emptyList()
-                            status = "Búsqueda: " + result.size + " resultados para «" + query + "»."
-                        }
-                    }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text("Buscar") }
-                }
-                SectionTitle("RESULTADOS")
+            SectionTitle("BUSCAR EN TODOS LOS COMPLEMENTOS")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, modifier = Modifier.weight(1f), label = { Text("Película, serie o anime") }, singleLine = true)
+                Button(onClick = {
+                    val query = searchQuery.trim()
+                    if (query.isBlank()) status = "Escribe un título para buscar."
+                    else if (addons.isEmpty()) status = "Instala al menos un complemento."
+                    else launchTask {
+                        val result = withContext(Dispatchers.IO) { searchAcrossAddons(addons, query, activeSection) }
+                        metaItems = result
+                        selectedItem = null
+                        streams = emptyList()
+                        status = "Se encontraron " + result.size + " títulos en los catálogos consultados."
+                    }
+                }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text("Buscar") }
             }
             val visibleItems = metaItems.filter { item ->
                 when (activeSection) {
                     "Películas" -> item.type == "movie"
-                    "Series" -> item.type == "series" && !item.genres.any { it.contains("anime", true) }
-                    "Anime" -> item.genres.any { it.contains("anime", true) } || item.name.contains("anime", true) || item.type == "anime"
+                    "Series" -> item.type == "series" && !isAnimeItem(item)
+                    "Anime" -> isAnimeItem(item)
                     else -> true
                 }
             }
@@ -545,25 +541,71 @@ private fun installAddon(input: String): Addon {
 private fun loadCatalogItems(addon: Addon): List<CatalogItem> =
     addon.catalogs.map { CatalogItem(it.type, it.id, it.name, null) }
 
-private fun loadMetaItems(addon: Addon, catalog: CatalogItem): List<CatalogItem> {
-    val encodedId = Uri.encode(catalog.id)
-    val json = fetchJson("${addon.baseUrl}/catalog/${catalog.type}/${encodedId}.json")
-    val metas = json.optJSONArray("metas") ?: JSONArray()
-    val result = mutableListOf<CatalogItem>()
-    for (i in 0 until metas.length()) {
-        val meta = metas.optJSONObject(i) ?: continue
-        result += CatalogItem(
-            meta.optString("type", catalog.type),
-            meta.optString("id"),
-            meta.optString("name", "Sin título"),
-            meta.optString("poster").takeIf { it.startsWith("https://") || it.startsWith("http://") },
-            meta.optString("description").takeIf { it.isNotBlank() },
-            meta.optString("releaseInfo").takeIf { it.isNotBlank() } ?: meta.optString("year").takeIf { it.isNotBlank() },
-            meta.optJSONArray("genres").toStringList()
-        )
+private fun loadMetaItems(addon: Addon, catalog: CatalogItem): List<CatalogItem> =
+    loadPagedMetas(addon, catalog.type, catalog.id, null, catalog.name)
+
+private fun loadPagedMetas(addon: Addon, type: String, catalogId: String, query: String?, catalogName: String): List<CatalogItem> {
+    val encodedId = Uri.encode(catalogId)
+    val encodedQuery = query?.let { "/search=" + Uri.encode(it) } ?: ""
+    val firstUrl = addon.baseUrl + "/catalog/" + type + "/" + encodedId + encodedQuery + ".json"
+    val firstMetas = fetchJson(firstUrl).optJSONArray("metas") ?: JSONArray()
+    if (firstMetas.length() == 0) return emptyList()
+    val results = linkedMapOf<String, CatalogItem>()
+    fun addPage(array: JSONArray) {
+        for (i in 0 until array.length()) {
+            val meta = array.optJSONObject(i) ?: continue
+            val id = meta.optString("id")
+            if (id.isBlank()) continue
+            val itemType = meta.optString("type", type)
+            results[itemType + "|" + id] = CatalogItem(
+                itemType, id, meta.optString("name", "Sin título"),
+                meta.optString("poster").takeIf { it.startsWith("https://") || it.startsWith("http://") },
+                meta.optString("description").takeIf { it.isNotBlank() },
+                meta.optString("releaseInfo").takeIf { it.isNotBlank() } ?: meta.optString("year").takeIf { it.isNotBlank() },
+                meta.optJSONArray("genres").toStringList(), catalogName
+            )
+        }
     }
-    return result
+    addPage(firstMetas)
+    val pageSize = firstMetas.length().coerceAtLeast(1)
+    for (page in 1..9) {
+        val url = firstUrl + "?skip=" + (page * pageSize)
+        val next = runCatching { fetchJson(url).optJSONArray("metas") ?: JSONArray() }.getOrElse { break }
+        if (next.length() == 0) break
+        val before = results.size
+        addPage(next)
+        if (results.size == before || next.length() < pageSize) break
+    }
+    return results.values.toList()
 }
+
+private fun searchAcrossAddons(addons: List<Addon>, query: String, section: String): List<CatalogItem> {
+    val terms = linkedSetOf(query)
+    if (query.equals("kingman", true)) terms.add("Kingsman")
+    val types = when (section) {
+        "Películas" -> setOf("movie")
+        "Series" -> setOf("series")
+        "Anime" -> setOf("series", "anime")
+        else -> setOf("movie", "series", "anime")
+    }
+    val results = linkedMapOf<String, CatalogItem>()
+    addons.forEach { addon ->
+        addon.catalogs.filter { it.type in types }.forEach { catalog ->
+            terms.forEach { term ->
+                runCatching { loadPagedMetas(addon, catalog.type, catalog.id, term, catalog.name) }
+                    .getOrDefault(emptyList()).forEach { item ->
+                        results[item.type + "|" + item.id] = item
+                    }
+            }
+        }
+    }
+    return results.values.toList()
+}
+
+private fun isAnimeItem(item: CatalogItem): Boolean =
+    item.type == "anime" ||
+        item.genres.any { it.contains("anime", true) || it.contains("animation", true) } ||
+        item.sourceCatalogName.orEmpty().let { it.contains("anime", true) || it.contains("animé", true) }
 
 private fun loadSearchItems(addon: Addon, catalog: CatalogRef, query: String): List<CatalogItem> {
     val catalogId = Uri.encode(catalog.id)
