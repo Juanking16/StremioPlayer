@@ -189,85 +189,88 @@ private fun StremioPlayerApp() {
                 }
             }
 
-            SectionTitle("TUS COMPLEMENTOS")
-            OutlinedTextField(
-                value = addonUrl,
-                onValueChange = { addonUrl = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("URL del manifiesto") },
-                placeholder = { Text("https://servidor/manifest.json") },
-                singleLine = true
-            )
-            Button(
-                onClick = {
-                    val input = addonUrl.trim()
-                    if (input.isBlank()) {
-                        status = "Escribe la URL del manifiesto."
-                    } else launchTask {
-                        val addon = withContext(Dispatchers.IO) { installAddon(input) }
-                        if (addons.any { it.id == addon.id || it.manifestUrl == addon.manifestUrl }) {
-                            status = "Ese complemento ya está instalado."
-                        } else {
-                            addons = addons + addon
-                            saveAddons(context, addons)
-                            addonUrl = ""
-                            status = "Complemento instalado: ${addon.name}"
+            if (showSettings) {
+                SectionTitle("GESTIONAR COMPLEMENTOS")
+                OutlinedTextField(
+                    value = addonUrl,
+                    onValueChange = { addonUrl = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("URL del manifiesto") },
+                    placeholder = { Text("https://servidor/manifest.json") },
+                    singleLine = true
+                )
+                Button(
+                    onClick = {
+                        val input = addonUrl.trim()
+                        if (input.isBlank()) {
+                            status = "Escribe la URL del manifiesto."
+                        } else launchTask {
+                            val addon = withContext(Dispatchers.IO) { installAddon(input) }
+                            if (addons.any { it.id == addon.id || it.manifestUrl == addon.manifestUrl }) {
+                                status = "Ese complemento ya está instalado."
+                            } else {
+                                addons = addons + addon
+                                saveAddons(context, addons)
+                                addonUrl = ""
+                                status = "Complemento instalado: ${addon.name}"
+                            }
                         }
-                    }
-                },
-                enabled = !loading,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Purple)
-            ) { Text(if (loading) "Consultando…" else "Validar e instalar") }
-
-            if (addons.isEmpty()) {
-                Text("Todavía no has instalado complementos.", color = Muted)
-            } else {
-                addons.forEach { addon ->
-                    Column(
-                        modifier = Modifier.fillMaxWidth().background(SurfaceSoft, RoundedCornerShape(18.dp)).border(1.dp, Color(0xFF393044), RoundedCornerShape(18.dp)).padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(addon.name, color = White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        Text("ID: ${addon.id}", color = Muted, fontSize = 11.sp)
-                        Text(addon.manifestUrl, color = Muted, fontSize = 11.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    selectedAddon = addon
-                                    selectedCatalog = null
-                                    selectedItem = null
-                                    streams = emptyList()
-                                    launchTask {
-                                        val catalogs = withContext(Dispatchers.IO) { loadCatalogItems(addon) }
-                                        catalogItems = catalogs
-                                        metaItems = emptyList()
-                                        status = if (catalogs.isEmpty()) "El complemento no publicó catálogos compatibles." else "Catálogos cargados desde ${addon.name}."
-                                    }
-                                },
-                                enabled = !loading,
-                                colors = ButtonDefaults.buttonColors(containerColor = Purple)
-                            ) { Text("Explorar") }
-                            Button(
-                                onClick = {
-                                    addons = addons.filterNot { it.manifestUrl == addon.manifestUrl }
-                                    saveAddons(context, addons)
-                                    if (selectedAddon?.manifestUrl == addon.manifestUrl) {
-                                        selectedAddon = null
-                                        catalogItems = emptyList()
-                                        metaItems = emptyList()
+                    },
+                    enabled = !loading,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Purple)
+                ) { Text(if (loading) "Consultando…" else "Validar e instalar") }
+    
+                if (addons.isEmpty()) {
+                    Text("Todavía no has instalado complementos.", color = Muted)
+                } else {
+                    addons.forEach { addon ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth().background(SurfaceSoft, RoundedCornerShape(18.dp)).border(1.dp, Color(0xFF393044), RoundedCornerShape(18.dp)).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(addon.name, color = White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                            Text("ID: ${addon.id}", color = Muted, fontSize = 11.sp)
+                            Text(addon.manifestUrl, color = Muted, fontSize = 11.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        selectedAddon = addon
+                                        selectedCatalog = null
+                                        selectedItem = null
                                         streams = emptyList()
-                                    }
-                                    status = "Complemento eliminado."
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF393142))
-                            ) { Text("Eliminar") }
+                                        launchTask {
+                                            val catalogs = withContext(Dispatchers.IO) { loadCatalogItems(addon) }
+                                            catalogItems = catalogs
+                                            metaItems = emptyList()
+                                            status = if (catalogs.isEmpty()) "El complemento no publicó catálogos compatibles." else "Catálogos cargados desde ${addon.name}."
+                                        }
+                                    },
+                                    enabled = !loading,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Purple)
+                                ) { Text("Explorar") }
+                                Button(
+                                    onClick = {
+                                        addons = addons.filterNot { it.manifestUrl == addon.manifestUrl }
+                                        saveAddons(context, addons)
+                                        if (selectedAddon?.manifestUrl == addon.manifestUrl) {
+                                            selectedAddon = null
+                                            catalogItems = emptyList()
+                                            metaItems = emptyList()
+                                            streams = emptyList()
+                                        }
+                                        status = "Complemento eliminado."
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF393142))
+                                ) { Text("Eliminar") }
+                            }
                         }
                     }
                 }
+    
+    
             }
-
-            SectionTitle("EXPLORAR CONTENIDO")
+            SectionTitle("DESCUBRE")
             Button(onClick = {
                 if (addons.isEmpty()) status = "Instala al menos un complemento."
                 else launchTask {
