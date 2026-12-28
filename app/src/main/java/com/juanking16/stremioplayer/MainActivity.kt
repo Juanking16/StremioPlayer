@@ -466,42 +466,94 @@ private fun StremioPlayerApp() {
                             item.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = White, fontSize = 13.sp) }
                             item.genres.takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), color = Color(0xFFFF5252), fontSize = 12.sp) }
                             if (item.type.equals("series", true) || item.type.equals("anime", true)) {
-                                SectionTitle("TEMPORADAS Y EPISODIOS")
-                                if (episodes.isEmpty() && loading) Text("Cargando episodios…", color = Muted, fontSize = 12.sp)
-                                else if (episodes.isEmpty()) Text("No se recibieron episodios. Comprueba que el complemento publique metadatos para esta serie.", color = Muted, fontSize = 12.sp)
+                                SectionTitle("CAPÍTULOS")
+                                if (episodes.isEmpty() && loading) {
+                                    Text("Cargando temporadas y episodios…", color = Muted, fontSize = 12.sp)
+                                } else if (episodes.isEmpty()) {
+                                    Text("Este complemento no ha publicado la lista de episodios para este título.", color = Muted, fontSize = 12.sp)
+                                }
                                 val seasons = episodes.map { it.season }.distinct().sorted()
+                                val visibleSeason = seasons.firstOrNull { it == selectedSeason } ?: seasons.firstOrNull() ?: 1
+                                val seasonEpisodes = episodes.filter { it.season == visibleSeason }.sortedBy { it.number }
                                 if (seasons.isNotEmpty()) {
+                                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text("TEMPORADAS", color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                                            Text("\${seasons.size} temporadas · \${episodes.size} episodios", color = Muted, fontSize = 11.sp)
+                                        }
+                                        Text("T$visibleSeason", color = Color(0xFFFF5252), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    }
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(seasons) { season ->
-                                            Button(onClick = { selectedSeason = season }, colors = ButtonDefaults.buttonColors(containerColor = if (selectedSeason == season) Purple else SurfaceSoft)) {
-                                                Text("Temporada $season", color = White)
+                                            val count = episodes.count { it.season == season }
+                                            val active = visibleSeason == season
+                                            Column(
+                                                modifier = Modifier
+                                                    .background(if (active) Color(0xFF3A1717) else SurfaceSoft, RoundedCornerShape(10.dp))
+                                                    .border(1.dp, if (active) Purple else Color(0xFF303030), RoundedCornerShape(10.dp))
+                                                    .clickable { selectedSeason = season }
+                                                    .padding(horizontal = 15.dp, vertical = 10.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Text("Temporada $season", color = if (active) White else Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                Text("$count capítulos", color = if (active) Color(0xFFFF8A8A) else Muted, fontSize = 10.sp)
                                             }
                                         }
                                     }
-                                    episodes.filter { it.season == selectedSeason }.sortedBy { it.number }.forEach { episode ->
-                                        Row(modifier = Modifier.fillMaxWidth().background(if (selectedEpisode?.id == episode.id) Color(0xFF302020) else SurfaceSoft, RoundedCornerShape(10.dp)).clickable {
-                                            selectedEpisode = episode
-                                            streams = emptyList()
-                                            playingUrl = null
-                                            launchTask {
-                                                val episodeItem = CatalogItem("series", episode.id, episode.title, episode.thumbnail, episode.overview, sourceCatalogName = item.sourceCatalogName, sourceAddonId = item.sourceAddonId)
-                                                val found = withContext(Dispatchers.IO) {
-                                                    addons.filter { supportsStream(it, episodeItem) }.flatMap { sourceAddon ->
-                                                        runCatching { loadStreams(sourceAddon, episodeItem).map { stream ->
-                                                            JSONObject(stream.toString()).put("_addonName", sourceAddon.name)
-                                                        } }.getOrElse { emptyList() }
+                                    Text("TEMPORADA $visibleSeason · \${seasonEpisodes.size} CAPÍTULOS", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
+                                    seasonEpisodes.forEach { episode ->
+                                        val episodeSelected = selectedEpisode?.id == episode.id
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(if (episodeSelected) Color(0xFF2B1717) else SurfaceSoft, RoundedCornerShape(12.dp))
+                                                .border(1.dp, if (episodeSelected) Purple else Color(0xFF292929), RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    selectedEpisode = episode
+                                                    streams = emptyList()
+                                                    playingUrl = null
+                                                    launchTask {
+                                                        val episodeItem = CatalogItem("series", episode.id, episode.title, episode.thumbnail, episode.overview, sourceCatalogName = item.sourceCatalogName, sourceAddonId = item.sourceAddonId)
+                                                        val found = withContext(Dispatchers.IO) {
+                                                            addons.filter { supportsStream(it, episodeItem) }.flatMap { sourceAddon ->
+                                                                runCatching { loadStreams(sourceAddon, episodeItem).map { stream ->
+                                                                    JSONObject(stream.toString()).put("_addonName", sourceAddon.name)
+                                                                } }.getOrElse { emptyList() }
+                                                            }
+                                                        }
+                                                        streams = found
+                                                        status = if (found.isEmpty()) "No hay fuentes para \${episode.title}." else "Fuentes encontradas: \${found.size} para \${episode.title}."
                                                     }
                                                 }
-                                                streams = found
-                                                status = if (found.isEmpty()) "No hay fuentes para ${episode.title}." else "Fuentes encontradas: ${found.size} para ${episode.title}."
+                                                .padding(9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(11.dp)
+                                        ) {
+                                            Box(modifier = Modifier.width(116.dp).height(70.dp).background(Color(0xFF101010), RoundedCornerShape(7.dp))) {
+                                                if (episode.thumbnail != null) {
+                                                    AsyncImage(model = episode.thumbnail, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                                } else {
+                                                    Text("▶", color = Muted, modifier = Modifier.align(Alignment.Center))
+                                                }
+                                                Text(
+                                                    "%02d".format(episode.number),
+                                                    color = White,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.align(Alignment.BottomStart)
+                                                        .background(Color(0xCC000000), RoundedCornerShape(topEnd = 6.dp))
+                                                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                                                )
                                             }
-                                        }.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            if (episode.thumbnail != null) AsyncImage(model = episode.thumbnail, contentDescription = null, modifier = Modifier.width(112.dp).height(66.dp), contentScale = ContentScale.Crop)
-                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                Text("${episode.number}. ${episode.title}", color = White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                                episode.overview?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, fontSize = 10.sp, maxLines = 2) }
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text("E\${episode.number}  \${episode.title}", color = White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 2)
+                                                episode.overview?.takeIf { it.isNotBlank() }?.let {
+                                                    Text(it, color = Muted, fontSize = 10.sp, maxLines = 2)
+                                                }
+                                                Text(if (episodeSelected) "SELECCIONADO" else "T\${episode.season} · Episodio \${episode.number}", color = if (episodeSelected) Color(0xFFFF8A8A) else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                             }
-                                            Text(if (selectedEpisode?.id == episode.id) "✓" else "▶", color = Purple)
+                                            Text(if (episodeSelected) "✓" else "▶", color = if (episodeSelected) Purple else Muted, fontSize = 15.sp)
                                         }
                                     }
                                 }
