@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -55,6 +57,9 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -77,7 +82,8 @@ private val http = OkHttpClient.Builder()
     .readTimeout(25, TimeUnit.SECONDS)
     .build()
 
-private data class CatalogRef(val type: String, val id: String, val name: String)
+private data class CatalogExtra(val name: String, val options: List<String> = emptyList(), val required: Boolean = false)
+private data class CatalogRef(val type: String, val id: String, val name: String, val extras: List<CatalogExtra> = emptyList())
 private data class Addon(
     val baseUrl: String,
     val manifestUrl: String,
@@ -104,12 +110,13 @@ private fun StremioPlayerApp() {
     var addonUrl by remember { mutableStateOf("") }
     var selectedAddon by remember { mutableStateOf<Addon?>(null) }
     var selectedCatalog by remember { mutableStateOf<CatalogRef?>(null) }
-    var catalogItems by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
+    var catalogItems by remember { mutableStateOf(catalogItemsFor(addons)) }
     var catalogSources by remember { mutableStateOf<Map<String, Addon>>(emptyMap()) }
     var metaItems by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
     var selectedItem by remember { mutableStateOf<CatalogItem?>(null) }
     var streams by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var playingUrl by remember { mutableStateOf<String?>(null) }
+    var playingHeaders by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var status by remember { mutableStateOf("Añade la URL del manifiesto de un complemento.") }
     var loading by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -154,7 +161,7 @@ private fun StremioPlayerApp() {
                 }
                 Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEE080808)))))
                 Column(modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("STREMIOPLAYER ORIGINAL", color = Color(0xFFE50914), fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Black)
+                    Text("STREMIOPLAYER ORIGINAL", color = Color(0xFFFF5252), fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Black)
                     Text(featured?.name ?: "Películas y series", color = White, fontSize = 27.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2)
                     Text(featured?.description?.takeIf { it.isNotBlank() } ?: "Descubre contenido de tus complementos.", color = White, fontSize = 12.sp, maxLines = 2)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -211,6 +218,7 @@ private fun StremioPlayerApp() {
                             } else {
                                 addons = addons + addon
                                 saveAddons(context, addons)
+                                catalogItems = catalogItemsFor(addons)
                                 addonUrl = ""
                                 status = "Complemento instalado: ${addon.name}"
                             }
@@ -253,6 +261,7 @@ private fun StremioPlayerApp() {
                                     onClick = {
                                         addons = addons.filterNot { it.manifestUrl == addon.manifestUrl }
                                         saveAddons(context, addons)
+                                        catalogItems = catalogItemsFor(addons)
                                         if (selectedAddon?.manifestUrl == addon.manifestUrl) {
                                             selectedAddon = null
                                             catalogItems = emptyList()
@@ -289,10 +298,19 @@ private fun StremioPlayerApp() {
             }, enabled = !loading && addons.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Purple), modifier = Modifier.fillMaxWidth()) {
                 Text("Explorar catálogos de todos los complementos")
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
                 listOf("Todo", "Películas", "Series", "Anime").forEach { section ->
-                    Button(onClick = { activeSection = section }, colors = ButtonDefaults.buttonColors(containerColor = if (activeSection == section) Purple else Panel), modifier = Modifier.weight(1f)) {
-                        Text(section, color = White, fontSize = 10.sp)
+                    Box(
+                        modifier = Modifier.weight(1f)
+                            .background(if (activeSection == section) Purple else Color.Transparent, RoundedCornerShape(20.dp))
+                            .clickable { activeSection = section }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(if (section == "Todo") "Inicio" else section, color = White, fontSize = 10.sp, fontWeight = if (activeSection == section) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
                     }
                 }
             }
@@ -354,7 +372,7 @@ private fun StremioPlayerApp() {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(visibleItems) { item ->
                         Column(
-                            modifier = Modifier.width(132.dp).clickable {
+                            modifier = Modifier.width(148.dp).clickable {
                                 selectedItem = item
                                 launchTask {
                                     val compatible = addons.filter { supportsStream(it, item) }
@@ -371,7 +389,7 @@ private fun StremioPlayerApp() {
                             },
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            AsyncImage(model = item.poster, contentDescription = "Portada de ${item.name}", modifier = Modifier.fillMaxWidth().height(195.dp).background(Panel, RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop)
+                            AsyncImage(model = item.poster, contentDescription = "Portada de ${item.name}", modifier = Modifier.fillMaxWidth().height(218.dp).background(Panel, RoundedCornerShape(5.dp)), contentScale = ContentScale.Crop)
                             Text(item.name, color = White, fontWeight = FontWeight.SemiBold, maxLines = 2, fontSize = 12.sp)
                             item.year?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, fontSize = 10.sp) }
                         }
@@ -381,71 +399,57 @@ private fun StremioPlayerApp() {
                 Text("Selecciona un catálogo para cargar películas y series.", color = Muted, fontSize = 12.sp)
             }
             if (selectedItem != null) {
-                SectionTitle("DETALLES")
-                Box(modifier = Modifier.fillMaxWidth().height(250.dp).background(Panel, RoundedCornerShape(18.dp)).border(1.dp, Color(0xFF49365F), RoundedCornerShape(18.dp))) {
-                    selectedItem!!.poster?.let { poster ->
-                        AsyncImage(model = poster, contentDescription = null, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.28f }, contentScale = ContentScale.Crop)
-                    }
-                    Column(modifier = Modifier.fillMaxSize().background(Color(0x990B0912), RoundedCornerShape(14.dp)).padding(16.dp), verticalArrangement = Arrangement.Bottom) {
-                        Text(selectedItem!!.name, color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        selectedItem!!.year?.let { Text(it, color = Muted, fontSize = 12.sp) }
-                        selectedItem!!.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = White, fontSize = 12.sp, maxLines = 4) }
-                        selectedItem!!.genres.takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), color = Purple, fontSize = 12.sp) }
-                    }
-                }
-            }
-
-            if (selectedItem != null) {
-                SectionTitle("FUENTES DISPONIBLES")
-                streams.forEachIndexed { index, stream ->
-                    val title = stream.optString("title", stream.optString("name", "Fuente ${index + 1}"))
-                    val url = stream.optString("url", "")
-                    val infoHash = stream.optString("infoHash", "")
-                    Column(
-                        modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(title, color = White, fontWeight = FontWeight.SemiBold)
-                        Text(stream.optString("_addonName", stream.optString("name", "Complemento")), color = Muted, fontSize = 12.sp)
-                        if (url.startsWith("http://") || url.startsWith("https://")) {
-                            Button(
-                                onClick = { playingUrl = url },
-                                colors = ButtonDefaults.buttonColors(containerColor = Purple)
-                            ) { Text("Reproducir") }
-                        } else if (infoHash.isNotBlank() && showTorrentSources) {
-                            Button(
-                                onClick = {
-                                    launchTask {
-                                        status = "Conectando con la red torrent y descargando el archivo…"
-                                        val file = TorrentEngine.downloadAndWait(context, stream)
-                                        playingUrl = Uri.fromFile(file).toString()
-                                        status = "Descarga completada. Reproduciendo " + file.name
-                                    }
-                                },
-                                enabled = !loading,
-                                colors = ButtonDefaults.buttonColors(containerColor = Purple)
-                            ) { Text("Descargar y reproducir") }
-                            Text("El archivo se descarga en el almacenamiento privado y se reproduce al terminar.", color = Muted, fontSize = 12.sp)
-                        } else {
-                            Text("Fuente sin URL directa compatible.", color = Muted, fontSize = 12.sp)
+                val item = selectedItem!!
+                Dialog(onDismissRequest = { selectedItem = null; streams = emptyList(); playingUrl = null }) {
+                    Surface(modifier = Modifier.fillMaxWidth().heightIn(max = 680.dp), color = Panel, shape = RoundedCornerShape(18.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(modifier = Modifier.fillMaxWidth().height(210.dp).background(Background, RoundedCornerShape(12.dp))) {
+                                item.poster?.let { AsyncImage(model = it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF0080808)))))
+                                Text("✕", color = White, fontSize = 20.sp, modifier = Modifier.align(Alignment.TopEnd).clickable { selectedItem = null; streams = emptyList(); playingUrl = null }.padding(12.dp))
+                                Column(modifier = Modifier.align(Alignment.BottomStart).padding(14.dp)) {
+                                    Text(item.name, color = White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+                                    item.year?.let { Text(it, color = Muted, fontSize = 12.sp) }
+                                }
+                            }
+                            item.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = White, fontSize = 13.sp) }
+                            item.genres.takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), color = Color(0xFFFF5252), fontSize = 12.sp) }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                Text("FUENTES DISPONIBLES", color = Color(0xFFFF5252), fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
+                                Text(if (loading) "Buscando…" else "${streams.size} fuentes", color = Muted, fontSize = 11.sp)
+                            }
+                            if (streams.isEmpty() && !loading) Text("No se encontraron fuentes compatibles para este título.", color = Muted, fontSize = 12.sp)
+                            streams.forEachIndexed { index, stream ->
+                                val title = stream.optString("title", stream.optString("name", "Fuente ${index + 1}"))
+                                val url = stream.optString("url", "")
+                                val infoHash = stream.optString("infoHash", "")
+                                Column(modifier = Modifier.fillMaxWidth().background(SurfaceSoft, RoundedCornerShape(10.dp)).padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(title, color = White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(stream.optString("_addonName", stream.optString("name", "Complemento")), color = Muted, fontSize = 11.sp)
+                                    if (url.startsWith("http://") || url.startsWith("https://")) {
+                                        Button(onClick = {
+                                            playingHeaders = stream.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")?.toStringMap()
+                                                ?: stream.optJSONObject("headers")?.toStringMap()
+                                                ?: emptyMap()
+                                            playingUrl = url
+                                        }, colors = ButtonDefaults.buttonColors(containerColor = Purple), modifier = Modifier.fillMaxWidth()) { Text("▶  Reproducir") }
+                                    } else if (infoHash.isNotBlank() && showTorrentSources) {
+                                        Button(onClick = { launchTask {
+                                            status = "Conectando con la red torrent y descargando…"
+                                            val file = TorrentEngine.downloadAndWait(context, stream)
+                                            playingUrl = Uri.fromFile(file).toString()
+                                            status = "Descarga completada: ${file.name}"
+                                        } }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = Purple), modifier = Modifier.fillMaxWidth()) { Text("Descargar y reproducir") }
+                                    } else Text("Fuente sin URL directa compatible.", color = Muted, fontSize = 11.sp)
+                                }
+                            }
+                            if (playingUrl != null) {
+                                Text("REPRODUCTOR", color = Color(0xFFFF5252), fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
+                                VideoPlayer(url = playingUrl!!, autoPlay = autoPlay, headers = playingHeaders)
+                                Button(onClick = { playingUrl = null }, colors = ButtonDefaults.buttonColors(containerColor = SurfaceSoft), modifier = Modifier.fillMaxWidth()) { Text("Cerrar reproductor") }
+                            }
                         }
                     }
-                }
-            }
-
-            if (playingUrl != null) {
-                SectionTitle("REPRODUCTOR")
-                Box(modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(8.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        selectedItem?.poster?.let { poster ->
-                            AsyncImage(model = poster, contentDescription = "Portada de fondo", modifier = Modifier.fillMaxWidth().height(110.dp).graphicsLayer { alpha = 0.72f }, contentScale = ContentScale.Crop)
-                        }
-                        selectedItem?.let { Text(it.name, color = White, fontWeight = FontWeight.Bold) }
-                        VideoPlayer(url = playingUrl!!, autoPlay = autoPlay)
-                    }
-                }
-                Button(onClick = { playingUrl = null }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF393142))) {
-                    Text("Cerrar reproductor")
                 }
             }
 
@@ -462,18 +466,29 @@ private fun SectionTitle(value: String) {
 }
 
 @Composable
-private fun VideoPlayer(url: String, autoPlay: Boolean) {
+private fun VideoPlayer(url: String, autoPlay: Boolean, headers: Map<String, String> = emptyMap()) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var playbackError by remember(url) { mutableStateOf<String?>(null) }
     val player = remember(url) {
         val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
-        ExoPlayer.Builder(context, renderers).build().apply {
+        val httpFactory = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        ExoPlayer.Builder(context, renderers).setMediaSourceFactory(mediaSourceFactory).build().apply {
             addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
                     playbackError = "Error ${error.errorCodeName}: ${error.message ?: "No se pudo decodificar el vídeo"}"
                 }
             })
-            setMediaItem(MediaItem.fromUri(url))
+            val lowerUrl = url.substringBefore("?").lowercase()
+            val mediaItem = MediaItem.Builder().setUri(url).apply {
+                when {
+                    lowerUrl.endsWith(".m3u8") -> setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                    lowerUrl.endsWith(".mpd") -> setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+                }
+            }.build()
+            setMediaItem(mediaItem)
+            setHandleAudioBecomingNoisy(true)
             prepare()
             playWhenReady = autoPlay
         }
@@ -514,7 +529,12 @@ private fun installAddon(input: String): Addon {
         val type = item.optString("type")
         val catalogId = item.optString("id")
         if (type.isNotBlank() && catalogId.isNotBlank()) {
-            catalogs += CatalogRef(type, catalogId, item.optString("name").ifBlank { catalogId })
+            val extrasJson = item.optJSONArray("extra") ?: JSONArray()
+            val extras = (0 until extrasJson.length()).mapNotNull { index ->
+                val extra = extrasJson.optJSONObject(index) ?: return@mapNotNull null
+                CatalogExtra(extra.optString("name"), extra.optJSONArray("options").toStringList(), extra.optBoolean("isRequired", false))
+            }
+            catalogs += CatalogRef(type, catalogId, item.optString("name").ifBlank { catalogId }, extras)
         }
     }
     val manifestTypes = json.optJSONArray("types").toStringList()
@@ -538,7 +558,10 @@ private fun installAddon(input: String): Addon {
 }
 
 private fun loadCatalogItems(addon: Addon): List<CatalogItem> =
-    addon.catalogs.map { CatalogItem(it.type, it.id, it.name, null) }
+    addon.catalogs.map { CatalogItem(it.type, it.id, it.name, null, sourceCatalogName = it.name, sourceAddonId = addon.id) }
+
+private fun catalogItemsFor(addons: List<Addon>): List<CatalogItem> =
+    addons.flatMap { addon -> loadCatalogItems(addon) }
 
 private fun loadMetaItems(addon: Addon, catalog: CatalogItem): List<CatalogItem> =
     loadPagedMetas(addon, catalog.type, catalog.id, null, catalog.name)
@@ -567,7 +590,7 @@ private fun loadPagedMetas(addon: Addon, type: String, catalogId: String, query:
     }
     addPage(firstMetas)
     val pageSize = firstMetas.length().coerceAtLeast(1)
-    for (page in 1..9) {
+    for (page in 1..99) {
         val url = firstUrl + "?skip=" + (page * pageSize)
         val next = try { fetchJson(url).optJSONArray("metas") ?: JSONArray() } catch (_: Exception) { break }
         if (next.length() == 0) break
@@ -578,33 +601,35 @@ private fun loadPagedMetas(addon: Addon, type: String, catalogId: String, query:
     return results.values.toList()
 }
 
+private fun isAnimeCatalog(catalog: CatalogRef): Boolean =
+    catalog.type.contains("anime", true) || catalog.name.contains("anime", true) ||
+        catalog.name.contains("animé", true) || catalog.id.contains("anime", true)
+
 private fun searchAcrossAddons(addons: List<Addon>, query: String, section: String): List<CatalogItem> {
-    val terms = linkedSetOf(query)
-    if (query.equals("kingman", true)) terms.add("Kingsman")
-    val types = when (section) {
-        "Películas" -> setOf("movie")
-        "Series" -> setOf("series")
-        "Anime" -> setOf("series", "anime")
-        else -> setOf("movie", "series", "anime")
-    }
     val results = linkedMapOf<String, CatalogItem>()
     addons.forEach { addon ->
-        addon.catalogs.filter { it.type in types }.forEach { catalog ->
-            terms.forEach { term ->
-                runCatching { loadPagedMetas(addon, catalog.type, catalog.id, term, catalog.name) }
-                    .getOrDefault(emptyList()).forEach { item ->
-                        val categorized = if (section == "Anime") item.copy(sourceCatalogName = "Anime · " + (item.sourceCatalogName ?: catalog.name)) else item
-                        results[categorized.type + "|" + categorized.id] = categorized
-                    }
+        addon.catalogs.forEach { catalog ->
+            val animeCatalog = isAnimeCatalog(catalog)
+            val shouldSearch = when (section) {
+                "Películas" -> catalog.type.equals("movie", true)
+                "Series" -> catalog.type.equals("series", true)
+                "Anime" -> animeCatalog || catalog.type.equals("series", true) || catalog.type.equals("movie", true) || catalog.type.equals("anime", true)
+                else -> catalog.type.equals("movie", true) || catalog.type.equals("series", true) || catalog.type.equals("anime", true) || animeCatalog
             }
+            if (!shouldSearch) return@forEach
+            if (catalog.extras.isNotEmpty() && catalog.extras.none { it.name.equals("search", true) }) return@forEach
+            runCatching { loadPagedMetas(addon, catalog.type, catalog.id, query, catalog.name) }
+                .getOrDefault(emptyList()).forEach { item ->
+                    val tagged = if (animeCatalog) item.copy(sourceCatalogName = "Anime · " + (item.sourceCatalogName ?: catalog.name)) else item
+                    if (section != "Anime" || isAnimeItem(tagged)) results[addon.id + "|" + tagged.type + "|" + tagged.id] = tagged
+                }
         }
     }
     return results.values.toList()
 }
 
 private fun isAnimeItem(item: CatalogItem): Boolean =
-    item.type == "anime" ||
-        item.genres.any { it.contains("anime", true) || it.contains("animation", true) } ||
+    item.type.equals("anime", true) || item.genres.any { it.contains("anime", true) || it.contains("animation", true) } ||
         item.sourceCatalogName.orEmpty().let { it.contains("anime", true) || it.contains("animé", true) }
 
 private fun loadSearchItems(addon: Addon, catalog: CatalogRef, query: String): List<CatalogItem> {
@@ -631,6 +656,11 @@ private fun loadSearchItems(addon: Addon, catalog: CatalogRef, query: String): L
 
 private fun supportsStream(addon: Addon, item: CatalogItem): Boolean =
     item.type in addon.streamTypes && (addon.streamIdPrefixes.isEmpty() || addon.streamIdPrefixes.any { item.id.startsWith(it) })
+
+private fun JSONObject?.toStringMap(): Map<String, String> {
+    if (this == null) return emptyMap()
+    return keys().asSequence().mapNotNull { key -> optString(key).takeIf { it.isNotBlank() }?.let { key to it } }.toMap()
+}
 
 private fun JSONArray?.toStringList(): List<String> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
@@ -661,7 +691,12 @@ private fun loadAddons(context: Context): List<Addon> {
             val catalogsJson = item.optJSONArray("catalogs") ?: JSONArray()
             val catalogs = (0 until catalogsJson.length()).mapNotNull { i ->
                 val c = catalogsJson.optJSONObject(i) ?: return@mapNotNull null
-                CatalogRef(c.optString("type"), c.optString("id"), c.optString("name"))
+                val extrasJson = c.optJSONArray("extras") ?: JSONArray()
+                val extras = (0 until extrasJson.length()).mapNotNull { extraIndex ->
+                    val extra = extrasJson.optJSONObject(extraIndex) ?: return@mapNotNull null
+                    CatalogExtra(extra.optString("name"), extra.optJSONArray("options").toStringList(), extra.optBoolean("required", false))
+                }
+                CatalogRef(c.optString("type"), c.optString("id"), c.optString("name"), extras)
             }
             Addon(item.getString("baseUrl"), item.getString("manifestUrl"), item.getString("id"), item.getString("name"), catalogs, item.optJSONArray("streamTypes").toStringList(), item.optJSONArray("streamIdPrefixes").toStringList())
         }.getOrNull()
@@ -673,7 +708,9 @@ private fun saveAddons(context: Context, addons: List<Addon>) {
     addons.forEach { addon ->
         val catalogs = JSONArray()
         addon.catalogs.forEach { c ->
-            catalogs.put(JSONObject().put("type", c.type).put("id", c.id).put("name", c.name))
+            val extras = JSONArray()
+            c.extras.forEach { extra -> extras.put(JSONObject().put("name", extra.name).put("options", JSONArray(extra.options)).put("required", extra.required)) }
+            catalogs.put(JSONObject().put("type", c.type).put("id", c.id).put("name", c.name).put("extras", extras))
         }
         array.put(JSONObject()
             .put("baseUrl", addon.baseUrl)
