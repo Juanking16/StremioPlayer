@@ -157,7 +157,7 @@ private fun StremioPlayerApp() {
                 }
                 Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEE080808)))))
                 Column(modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("STREMIOPLAYER ORIGINAL", color = Color(0xFFE50914), fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Black)
+                    Text("STREMIOPLAYER ORIGINAL", color = Color(0xFFFF5252), fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Black)
                     Text(featured?.name ?: "Películas y series", color = White, fontSize = 27.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2)
                     Text(featured?.description?.takeIf { it.isNotBlank() } ?: "Descubre contenido de tus complementos.", color = White, fontSize = 12.sp, maxLines = 2)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -292,10 +292,19 @@ private fun StremioPlayerApp() {
             }, enabled = !loading && addons.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Purple), modifier = Modifier.fillMaxWidth()) {
                 Text("Explorar catálogos de todos los complementos")
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
                 listOf("Todo", "Películas", "Series", "Anime").forEach { section ->
-                    Button(onClick = { activeSection = section }, colors = ButtonDefaults.buttonColors(containerColor = if (activeSection == section) Purple else Panel), modifier = Modifier.weight(1f)) {
-                        Text(section, color = White, fontSize = 10.sp)
+                    Box(
+                        modifier = Modifier.weight(1f)
+                            .background(if (activeSection == section) Purple else Color.Transparent, RoundedCornerShape(20.dp))
+                            .clickable { activeSection = section }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(if (section == "Todo") "Inicio" else section, color = White, fontSize = 10.sp, fontWeight = if (activeSection == section) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
                     }
                 }
             }
