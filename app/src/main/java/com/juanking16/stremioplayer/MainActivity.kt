@@ -256,7 +256,19 @@ private fun StremioPlayerApp() {
                                 colors = ButtonDefaults.buttonColors(containerColor = Purple)
                             ) { Text("Reproducir") }
                         } else if (infoHash.isNotBlank()) {
-                            Text("Esta fuente es torrent y requiere un motor BitTorrent compatible; todavía no se puede reproducir directamente.", color = Muted, fontSize = 12.sp)
+                            Button(
+                                onClick = {
+                                    launchTask {
+                                        status = "Conectando con la red torrent y descargando el archivo…"
+                                        val file = TorrentEngine.downloadAndWait(context, stream)
+                                        playingUrl = Uri.fromFile(file).toString()
+                                        status = "Descarga completada. Reproduciendo " + file.name
+                                    }
+                                },
+                                enabled = !loading,
+                                colors = ButtonDefaults.buttonColors(containerColor = Purple)
+                            ) { Text("Descargar y reproducir") }
+                            Text("El archivo se descarga en el almacenamiento privado y se reproduce al terminar.", color = Muted, fontSize = 12.sp)
                         } else {
                             Text("Fuente sin URL directa compatible.", color = Muted, fontSize = 12.sp)
                         }
@@ -273,7 +285,7 @@ private fun StremioPlayerApp() {
             }
 
             Text(status, color = Muted, fontSize = 12.sp)
-            Text("StremioPlayer · 0.3.0", color = Muted, fontSize = 11.sp)
+            Text("StremioPlayer · 0.4.0", color = Muted, fontSize = 11.sp)
         }
     }
 }
