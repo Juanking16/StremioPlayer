@@ -65,7 +65,9 @@ private data class Addon(
     val manifestUrl: String,
     val id: String,
     val name: String,
-    val catalogs: List<CatalogRef>
+    val catalogs: List<CatalogRef>,
+    val streamTypes: List<String>,
+    val streamIdPrefixes: List<String>
 )
 private data class CatalogItem(val type: String, val id: String, val name: String, val poster: String?)
 
@@ -219,8 +221,16 @@ private fun StremioPlayerApp() {
                         selectedItem = item
                         launchTask {
                             val addon = selectedAddon ?: return@launchTask
-                            streams = withContext(Dispatchers.IO) { loadStreams(addon, item) }
-                            status = if (streams.isEmpty()) "No se encontraron fuentes para este elemento." else "Fuentes encontradas: ${streams.size}"
+                            val compatible = addons.filter { supportsStream(it, item) }
+                            val found = withContext(Dispatchers.IO) {
+                                compatible.flatMap { sourceAddon ->
+                                    runCatching { loadStreams(sourceAddon, item).map { stream ->
+                                        JSONObject(stream.toString()).put("_addonName", sourceAddon.name)
+                                    } }.getOrElse { emptyList() }
+                                }
+                            }
+                            streams = found
+                            status = if (found.isEmpty()) "No hay fuentes HTTP compatibles. Instala un complemento que declare el recurso stream para ${item.type} e IDs ${item.id}." else "Fuentes encontradas: ${found.size}"
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -239,7 +249,7 @@ private fun StremioPlayerApp() {
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(title, color = White, fontWeight = FontWeight.SemiBold)
-                        Text(stream.optString("name", "Complemento"), color = Muted, fontSize = 12.sp)
+                        Text(stream.optString("_addonName", stream.optString("name", "Complemento")), color = Muted, fontSize = 12.sp)
                         if (url.startsWith("http://") || url.startsWith("https://")) {
                             Button(
                                 onClick = { playingUrl = url },
@@ -263,7 +273,7 @@ private fun StremioPlayerApp() {
             }
 
             Text(status, color = Muted, fontSize = 12.sp)
-            Text("StremioPlayer · 0.2.0", color = Muted, fontSize = 11.sp)
+            Text("StremioPlayer · 0.3.0", color = Muted, fontSize = 11.sp)
         }
     }
 }
@@ -314,7 +324,24 @@ private fun installAddon(input: String): Addon {
             catalogs += CatalogRef(type, catalogId, item.optString("name").ifBlank { catalogId })
         }
     }
-    return Addon(baseUrl, manifestUrl, id, name, catalogs)
+    val manifestTypes = json.optJSONArray("types").toStringList()
+    val manifestPrefixes = json.optJSONArray("idPrefixes").toStringList()
+    val streamTypes = mutableListOf<String>()
+    val streamPrefixes = mutableListOf<String>()
+    val resources = json.optJSONArray("resources") ?: JSONArray()
+    for (i in 0 until resources.length()) {
+        val resource = resources.opt(i)
+        if (resource is String && resource == "stream") {
+            streamTypes += manifestTypes
+            streamPrefixes += manifestPrefixes
+        } else if (resource is JSONObject && resource.optString("name") == "stream") {
+            val types = resource.optJSONArray("types").toStringList().ifEmpty { manifestTypes }
+            val prefixes = resource.optJSONArray("idPrefixes").toStringList().ifEmpty { manifestPrefixes }
+            streamTypes += types
+            streamPrefixes += prefixes
+        }
+    }
+    return Addon(baseUrl, manifestUrl, id, name, catalogs, streamTypes.distinct(), streamPrefixes.distinct())
 }
 
 private fun loadCatalogItems(addon: Addon): List<CatalogItem> =
@@ -337,8 +364,14 @@ private fun loadMetaItems(addon: Addon, catalog: CatalogItem): List<CatalogItem>
     return result
 }
 
+private fun supportsStream(addon: Addon, item: CatalogItem): Boolean =
+    item.type in addon.streamTypes && (addon.streamIdPrefixes.isEmpty() || addon.streamIdPrefixes.any { item.id.startsWith(it) })
+
+private fun JSONArray?.toStringList(): List<String> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
+
 private fun loadStreams(addon: Addon, item: CatalogItem): List<JSONObject> {
-    val url = "${addon.baseUrl}/stream/${item.type}/${Uri.encode(item.id)}.json"
+    val url = "${addon.baseUrl}/stream/${item.type}/${Uri.encode(item.id, ":")}.json"
     val json = fetchJson(url)
     val array = json.optJSONArray("streams") ?: JSONArray()
     return (0 until array.length()).mapNotNull { array.optJSONObject(it) }
@@ -365,7 +398,7 @@ private fun loadAddons(context: Context): List<Addon> {
                 val c = catalogsJson.optJSONObject(i) ?: return@mapNotNull null
                 CatalogRef(c.optString("type"), c.optString("id"), c.optString("name"))
             }
-            Addon(item.getString("baseUrl"), item.getString("manifestUrl"), item.getString("id"), item.getString("name"), catalogs)
+            Addon(item.getString("baseUrl"), item.getString("manifestUrl"), item.getString("id"), item.getString("name"), catalogs, item.optJSONArray("streamTypes").toStringList(), item.optJSONArray("streamIdPrefixes").toStringList())
         }.getOrNull()
     }
 }
@@ -382,7 +415,9 @@ private fun saveAddons(context: Context, addons: List<Addon>) {
             .put("manifestUrl", addon.manifestUrl)
             .put("id", addon.id)
             .put("name", addon.name)
-            .put("catalogs", catalogs))
+            .put("catalogs", catalogs)
+            .put("streamTypes", JSONArray(addon.streamTypes))
+            .put("streamIdPrefixes", JSONArray(addon.streamIdPrefixes)))
     }
     context.getSharedPreferences("stremioplayer", Context.MODE_PRIVATE)
         .edit().putString("addons", array.toString()).apply()
