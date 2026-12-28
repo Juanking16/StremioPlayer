@@ -2,7 +2,6 @@ package com.juanking16.stremioplayer
 
 import android.content.Context
 import com.frostwire.jlibtorrent.SessionManager
-import com.frostwire.jlibtorrent.TorrentFlags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -31,7 +30,7 @@ object TorrentEngine {
                 ?: buildMagnet(stream, hash)
             val root = File(context.filesDir, "torrent-media").apply { mkdirs() }
             val dir = File(root, hash).apply { mkdirs() }
-            session.download(magnet, dir, TorrentFlags.SEQUENTIAL_DOWNLOAD.or(TorrentFlags.AUTO_MANAGED))
+            session.download(magnet, dir)
 
             val deadline = System.currentTimeMillis() + 3L * 60L * 60L * 1000L
             var foundMetadata = false
@@ -55,9 +54,6 @@ object TorrentEngine {
                         val status = runCatching { handle.status(true) }.getOrNull()
                         if (status != null && status.isFinished() && output.isFile) {
                             return@withContext output
-                        }
-                        if (status != null && status.isPaused()) {
-                            throw IllegalStateException("La descarga torrent se pausó. Comprueba el espacio disponible.")
                         }
                     }
                 }
