@@ -1,97 +1,402 @@
 package com.juanking16.stremioplayer
 
+import android.content.Context
 import android.os.Bundle
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 private val Background = Color(0xFF0B0912)
+private val Panel = Color(0xFF171321)
 private val Purple = Color(0xFF9B6DFF)
 private val Muted = Color(0xFFB9B2C9)
+private val White = Color.White
+private val http = OkHttpClient.Builder()
+    .connectTimeout(15, TimeUnit.SECONDS)
+    .readTimeout(25, TimeUnit.SECONDS)
+    .build()
+
+private data class CatalogRef(val type: String, val id: String, val name: String)
+private data class Addon(
+    val baseUrl: String,
+    val manifestUrl: String,
+    val id: String,
+    val name: String,
+    val catalogs: List<CatalogRef>
+)
+private data class CatalogItem(val type: String, val id: String, val name: String, val poster: String?)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme {
-                StremioPlayerApp()
-            }
-        }
+        setContent { MaterialTheme { StremioPlayerApp() } }
     }
 }
 
 @Composable
 private fun StremioPlayerApp() {
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Background
-    ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var addons by remember { mutableStateOf(loadAddons(context)) }
+    var addonUrl by remember { mutableStateOf("") }
+    var selectedAddon by remember { mutableStateOf<Addon?>(null) }
+    var selectedCatalog by remember { mutableStateOf<CatalogRef?>(null) }
+    var catalogItems by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
+    var selectedItem by remember { mutableStateOf<CatalogItem?>(null) }
+    var streams by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var playingUrl by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf("Añade la URL del manifiesto de un complemento.") }
+    var loading by remember { mutableStateOf(false) }
+
+    fun launchTask(task: suspend () -> Unit) {
+        scope.launch {
+            loading = true
+            try { task() } catch (e: Exception) {
+                status = e.message ?: "No se pudo completar la operación."
+            } finally { loading = false }
+        }
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = Background) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Background)
-                .padding(28.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "STREMIOPLAYER",
-                color = Purple,
-                fontSize = 13.sp,
-                letterSpacing = 3.sp,
-                fontWeight = FontWeight.Bold
+            Text("STREMIOPLAYER", color = Purple, fontSize = 13.sp, letterSpacing = 3.sp, fontWeight = FontWeight.Bold)
+            Text("Tus complementos.\nTu reproductor.", color = White, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
+            Text("Instala complementos por URL. No hay proveedores preinstalados.", color = Muted, fontSize = 14.sp)
+
+            SectionTitle("1 · Administrar complementos")
+            OutlinedTextField(
+                value = addonUrl,
+                onValueChange = { addonUrl = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("URL del manifiesto") },
+                placeholder = { Text("https://servidor/manifest.json") },
+                singleLine = true
             )
-            Spacer(modifier = Modifier.height(18.dp))
-            Text(
-                text = "Tu contenido.\nTus complementos.",
-                color = Color.White,
-                fontSize = 32.sp,
-                lineHeight = 39.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "Una plataforma Android extensible, con complementos y reproducción integrada.",
-                color = Muted,
-                fontSize = 15.sp,
-                lineHeight = 22.sp
-            )
-            Spacer(modifier = Modifier.height(30.dp))
             Button(
-                onClick = { },
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Purple,
-                    contentColor = Color.White
-                )
-            ) {
-                Text("Configurar complementos", modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                onClick = {
+                    val input = addonUrl.trim()
+                    if (input.isBlank()) {
+                        status = "Escribe la URL del manifiesto."
+                    } else launchTask {
+                        val addon = withContext(Dispatchers.IO) { installAddon(input) }
+                        if (addons.any { it.id == addon.id || it.manifestUrl == addon.manifestUrl }) {
+                            status = "Ese complemento ya está instalado."
+                        } else {
+                            addons = addons + addon
+                            saveAddons(context, addons)
+                            addonUrl = ""
+                            status = "Complemento instalado: ${addon.name}"
+                        }
+                    }
+                },
+                enabled = !loading,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Purple)
+            ) { Text(if (loading) "Consultando…" else "Validar e instalar") }
+
+            if (addons.isEmpty()) {
+                Text("Todavía no has instalado complementos.", color = Muted)
+            } else {
+                addons.forEach { addon ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(addon.name, color = White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                        Text("ID: ${addon.id}", color = Muted, fontSize = 11.sp)
+                        Text(addon.manifestUrl, color = Muted, fontSize = 11.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    selectedAddon = addon
+                                    selectedCatalog = null
+                                    selectedItem = null
+                                    streams = emptyList()
+                                    launchTask {
+                                        val catalogs = withContext(Dispatchers.IO) { loadCatalogItems(addon) }
+                                        catalogItems = catalogs
+                                        status = if (catalogs.isEmpty()) "El complemento no publicó catálogos compatibles." else "Catálogos cargados desde ${addon.name}."
+                                    }
+                                },
+                                enabled = !loading,
+                                colors = ButtonDefaults.buttonColors(containerColor = Purple)
+                            ) { Text("Explorar") }
+                            Button(
+                                onClick = {
+                                    addons = addons.filterNot { it.manifestUrl == addon.manifestUrl }
+                                    saveAddons(context, addons)
+                                    if (selectedAddon?.manifestUrl == addon.manifestUrl) {
+                                        selectedAddon = null
+                                        catalogItems = emptyList()
+                                        streams = emptyList()
+                                    }
+                                    status = "Complemento eliminado."
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF393142))
+                            ) { Text("Eliminar") }
+                        }
+                    }
+                }
             }
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = "Versión inicial · 0.1.0",
-                color = Muted,
-                fontSize = 12.sp
+
+            SectionTitle("2 · Catálogos")
+            if (catalogItems.isNotEmpty()) {
+                catalogItems.forEach { item ->
+                    Button(
+                        onClick = {
+                            selectedCatalog = CatalogRef(item.type, item.id, item.name)
+                            selectedItem = null
+                            streams = emptyList()
+                            launchTask {
+                                val result = withContext(Dispatchers.IO) {
+                                    loadMetaItems(selectedAddon ?: return@withContext emptyList(), item)
+                                }
+                                catalogItems = result
+                                status = "Resultados: ${result.size}"
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Panel)
+                    ) { Text("${item.name}  ·  ${item.type}", color = White) }
+                }
+            } else {
+                Text("Selecciona «Explorar» en un complemento instalado.", color = Muted)
+            }
+
+            if (selectedCatalog != null) SectionTitle("Resultados")
+            catalogItems.filter { it.type == "meta-result" }.forEach { item ->
+                Button(
+                    onClick = {
+                        selectedItem = item
+                        launchTask {
+                            val addon = selectedAddon ?: return@launchTask
+                            streams = withContext(Dispatchers.IO) { loadStreams(addon, item) }
+                            status = if (streams.isEmpty()) "No se encontraron fuentes para este elemento." else "Fuentes encontradas: ${streams.size}"
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Panel)
+                ) { Text(item.name, color = White) }
+            }
+
+            if (selectedItem != null) {
+                SectionTitle("3 · Fuentes")
+                streams.forEachIndexed { index, stream ->
+                    val title = stream.optString("title", stream.optString("name", "Fuente ${index + 1}"))
+                    val url = stream.optString("url", "")
+                    val infoHash = stream.optString(" infoHash", stream.optString("infoHash", ""))
+                    Column(
+                        modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(title, color = White, fontWeight = FontWeight.SemiBold)
+                        Text(stream.optString("name", "Complemento"), color = Muted, fontSize = 12.sp)
+                        if (url.startsWith("http://") || url.startsWith("https://")) {
+                            Button(
+                                onClick = { playingUrl = url },
+                                colors = ButtonDefaults.buttonColors(containerColor = Purple)
+                            ) { Text("Reproducir") }
+                        } else if (infoHash.isNotBlank()) {
+                            Text("Esta fuente es torrent y requiere un motor BitTorrent compatible; todavía no se puede reproducir directamente.", color = Muted, fontSize = 12.sp)
+                        } else {
+                            Text("Fuente sin URL directa compatible.", color = Muted, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            if (playingUrl != null) {
+                SectionTitle("4 · Reproductor")
+                VideoPlayer(url = playingUrl!!)
+                Button(onClick = { playingUrl = null }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF393142))) {
+                    Text("Cerrar reproductor")
+                }
+            }
+
+            Text(status, color = Muted, fontSize = 12.sp)
+            Text("StremioPlayer · 0.2.0", color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(value: String) {
+    Spacer(Modifier.height(6.dp))
+    Text(value, color = Purple, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun VideoPlayer(url: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val player = remember(url) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(url))
+            prepare()
+            playWhenReady = true
+        }
+    }
+    DisposableEffect(player) { onDispose { player.release() } }
+    AndroidView(
+        factory = { viewContext -> PlayerView(viewContext).apply { this.player = player } },
+        modifier = Modifier.fillMaxWidth().height(220.dp)
+    )
+}
+
+private fun installAddon(input: String): Addon {
+    val parsed = Uri.parse(input)
+    require(parsed.scheme == "https" || parsed.scheme == "http") { "La URL debe comenzar con https:// o http://." }
+    val manifestUrl = if (input.trimEnd('/').endsWith("manifest.json")) input.trimEnd('/') else input.trimEnd('/') + "/manifest.json"
+    val baseUrl = manifestUrl.substringBeforeLast("/")
+    val request = Request.Builder().url(manifestUrl).get().build()
+    val body = http.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) error("El servidor respondió HTTP ${response.code}.")
+        response.body?.string() ?: error("El manifiesto llegó vacío.")
+    }
+    val json = JSONObject(body)
+    val id = json.optString("id").ifBlank { error("El manifiesto no contiene un ID válido.") }
+    val name = json.optString("name").ifBlank { id }
+    val catalogs = mutableListOf<CatalogRef>()
+    val array = json.optJSONArray("catalogs") ?: JSONArray()
+    for (i in 0 until array.length()) {
+        val item = array.optJSONObject(i) ?: continue
+        val type = item.optString("type")
+        val catalogId = item.optString("id")
+        if (type.isNotBlank() && catalogId.isNotBlank()) {
+            catalogs += CatalogRef(type, catalogId, item.optString("name").ifBlank { catalogId })
+        }
+    }
+    return Addon(baseUrl, manifestUrl, id, name, catalogs)
+}
+
+private fun loadCatalogItems(addon: Addon): List<CatalogItem> {
+    val result = mutableListOf<CatalogItem>()
+    addon.catalogs.forEach { catalog ->
+        val url = "${addon.baseUrl}/catalog/${catalog.type}/${catalog.id}.json"
+        val json = fetchJson(url)
+        val metas = json.optJSONArray("metas") ?: JSONArray()
+        for (i in 0 until metas.length()) {
+            val meta = metas.optJSONObject(i) ?: continue
+            result += CatalogItem(
+                meta.optString("type", catalog.type),
+                meta.optString("id"),
+                meta.optString("name", "Sin título"),
+                meta.optString("poster").takeIf { it.isNotBlank() }
             )
         }
     }
+    return result
+}
+
+private fun loadMetaItems(addon: Addon, catalog: CatalogItem): List<CatalogItem> {
+    val encodedId = Uri.encode(catalog.id)
+    val json = fetchJson("${addon.baseUrl}/catalog/${catalog.type}/${encodedId}.json")
+    val metas = json.optJSONArray("metas") ?: JSONArray()
+    val result = mutableListOf<CatalogItem>()
+    for (i in 0 until metas.length()) {
+        val meta = metas.optJSONObject(i) ?: continue
+        result += CatalogItem(
+            meta.optString("type", catalog.type),
+            meta.optString("id"),
+            meta.optString("name", "Sin título"),
+            meta.optString("poster").takeIf { it.isNotBlank() }
+        )
+    }
+    return result
+}
+
+private fun loadStreams(addon: Addon, item: CatalogItem): List<JSONObject> {
+    val url = "${addon.baseUrl}/stream/${item.type}/${Uri.encode(item.id)}.json"
+    val json = fetchJson(url)
+    val array = json.optJSONArray("streams") ?: JSONArray()
+    return (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+}
+
+private fun fetchJson(url: String): JSONObject {
+    val request = Request.Builder().url(url).get().build()
+    val body = http.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) error("Error HTTP ${response.code} al consultar el complemento.")
+        response.body?.string() ?: error("Respuesta vacía del complemento.")
+    }
+    return JSONObject(body)
+}
+
+private fun loadAddons(context: Context): List<Addon> {
+    val stored = context.getSharedPreferences("stremioplayer", Context.MODE_PRIVATE)
+        .getString("addons", "[]") ?: "[]"
+    val array = JSONArray(stored)
+    return (0 until array.length()).mapNotNull { index ->
+        runCatching {
+            val item = array.getJSONObject(index)
+            val catalogsJson = item.optJSONArray("catalogs") ?: JSONArray()
+            val catalogs = (0 until catalogsJson.length()).mapNotNull { i ->
+                val c = catalogsJson.optJSONObject(i) ?: return@mapNotNull null
+                CatalogRef(c.optString("type"), c.optString("id"), c.optString("name"))
+            }
+            Addon(item.getString("baseUrl"), item.getString("manifestUrl"), item.getString("id"), item.getString("name"), catalogs)
+        }.getOrNull()
+    }
+}
+
+private fun saveAddons(context: Context, addons: List<Addon>) {
+    val array = JSONArray()
+    addons.forEach { addon ->
+        val catalogs = JSONArray()
+        addon.catalogs.forEach { c ->
+            catalogs.put(JSONObject().put("type", c.type).put("id", c.id).put("name", c.name))
+        }
+        array.put(JSONObject()
+            .put("baseUrl", addon.baseUrl)
+            .put("manifestUrl", addon.manifestUrl)
+            .put("id", addon.id)
+            .put("name", addon.name)
+            .put("catalogs", catalogs))
+    }
+    context.getSharedPreferences("stremioplayer", Context.MODE_PRIVATE)
+        .edit().putString("addons", array.toString()).apply()
 }
