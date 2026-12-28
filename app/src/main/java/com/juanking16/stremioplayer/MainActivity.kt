@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,10 +35,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import coil.compose.AsyncImage
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -69,7 +76,7 @@ private data class Addon(
     val streamTypes: List<String>,
     val streamIdPrefixes: List<String>
 )
-private data class CatalogItem(val type: String, val id: String, val name: String, val poster: String?)
+private data class CatalogItem(val type: String, val id: String, val name: String, val poster: String?, val description: String? = null, val year: String? = null, val genres: List<String> = emptyList())
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -214,28 +221,51 @@ private fun StremioPlayerApp() {
                 Text("Selecciona «Explorar» en un complemento instalado.", color = Muted)
             }
 
-            if (selectedCatalog != null) SectionTitle("Resultados")
-            metaItems.forEach { item ->
-                Button(
-                    onClick = {
-                        selectedItem = item
-                        launchTask {
-                            val addon = selectedAddon ?: return@launchTask
-                            val compatible = addons.filter { supportsStream(it, item) }
-                            val found = withContext(Dispatchers.IO) {
-                                compatible.flatMap { sourceAddon ->
-                                    runCatching { loadStreams(sourceAddon, item).map { stream ->
-                                        JSONObject(stream.toString()).put("_addonName", sourceAddon.name)
-                                    } }.getOrElse { emptyList() }
+            if (selectedCatalog != null) SectionTitle("Películas y series")
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                metaItems.forEach { item ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth(0.48f)
+                            .background(Panel, RoundedCornerShape(12.dp))
+                            .clickable {
+                                selectedItem = item
+                                launchTask {
+                                    val compatible = addons.filter { supportsStream(it, item) }
+                                    val found = withContext(Dispatchers.IO) {
+                                        compatible.flatMap { sourceAddon ->
+                                            runCatching { loadStreams(sourceAddon, item).map { stream ->
+                                                JSONObject(stream.toString()).put("_addonName", sourceAddon.name)
+                                            } }.getOrElse { emptyList() }
+                                        }
+                                    }
+                                    streams = found
+                                    status = if (found.isEmpty()) "No hay fuentes para ${item.name}. El catálogo puede no tener proveedor de reproducción compatible." else "Fuentes encontradas: ${found.size}"
                                 }
                             }
-                            streams = found
-                            status = if (found.isEmpty()) "No hay fuentes HTTP compatibles. Instala un complemento que declare el recurso stream para ${item.type} e IDs ${item.id}." else "Fuentes encontradas: ${found.size}"
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Panel)
-                ) { Text(item.name, color = White) }
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AsyncImage(
+                            model = item.poster,
+                            contentDescription = "Portada de ${item.name}",
+                            modifier = Modifier.fillMaxWidth().height(230.dp).background(Color(0xFF292333), RoundedCornerShape(8.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                        Text(item.name, color = White, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                        item.year?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, fontSize = 11.sp) }
+                    }
+                }
+            }
+            if (selectedItem != null) {
+                SectionTitle("Ficha")
+                Text(selectedItem!!.name, color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                selectedItem!!.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, fontSize = 13.sp) }
+                selectedItem!!.genres.takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), color = Purple, fontSize = 12.sp) }
             }
 
             if (selectedItem != null) {
@@ -299,18 +329,35 @@ private fun SectionTitle(value: String) {
 @Composable
 private fun VideoPlayer(url: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var playbackError by remember(url) { mutableStateOf<String?>(null) }
     val player = remember(url) {
-        ExoPlayer.Builder(context).build().apply {
+        val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+        ExoPlayer.Builder(context, renderers).build().apply {
+            addListener(object : Player.Listener {
+                override fun onPlayerError(error: PlaybackException) {
+                    playbackError = "Error ${error.errorCodeName}: ${error.message ?: "No se pudo decodificar el vídeo"}"
+                }
+            })
             setMediaItem(MediaItem.fromUri(url))
             prepare()
             playWhenReady = true
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }
-    AndroidView(
-        factory = { viewContext -> PlayerView(viewContext).apply { this.player = player } },
-        modifier = Modifier.fillMaxWidth().height(220.dp)
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AndroidView(
+            factory = { viewContext -> PlayerView(viewContext).apply {
+                this.player = player
+                useController = true
+                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                setKeepContentOnPlayerReset(true)
+                setShutterBackgroundColor(android.graphics.Color.BLACK)
+                setSurfaceType(PlayerView.SURFACE_TYPE_TEXTURE_VIEW)
+            } },
+            modifier = Modifier.fillMaxWidth().height(220.dp)
+        )
+        playbackError?.let { Text(it, color = Color(0xFFFF8A8A), fontSize = 12.sp) }
+    }
 }
 
 private fun installAddon(input: String): Addon {
@@ -370,7 +417,10 @@ private fun loadMetaItems(addon: Addon, catalog: CatalogItem): List<CatalogItem>
             meta.optString("type", catalog.type),
             meta.optString("id"),
             meta.optString("name", "Sin título"),
-            meta.optString("poster").takeIf { it.isNotBlank() }
+            meta.optString("poster").takeIf { it.startsWith("https://") || it.startsWith("http://") },
+            meta.optString("description").takeIf { it.isNotBlank() },
+            meta.optString("releaseInfo").takeIf { it.isNotBlank() } ?: meta.optString("year").takeIf { it.isNotBlank() },
+            meta.optJSONArray("genres").toStringList()
         )
     }
     return result
