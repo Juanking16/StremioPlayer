@@ -119,9 +119,9 @@ fun PlayerScreen(playback: MainViewModel.PlaybackState, autoPlay: Boolean, vm: M
                     setKeepContentOnPlayerReset(true)
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     setFullscreenButtonClickListener { manualFullscreen = !manualFullscreen }
-                    setControllerVisibilityListener { visibility ->
+                    setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
                         controllerVisible = visibility == android.view.View.VISIBLE
-                    }
+                    })
                     this.player = player
                 }
             },
