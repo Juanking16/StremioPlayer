@@ -594,7 +594,8 @@ private fun searchAcrossAddons(addons: List<Addon>, query: String, section: Stri
             terms.forEach { term ->
                 runCatching { loadPagedMetas(addon, catalog.type, catalog.id, term, catalog.name) }
                     .getOrDefault(emptyList()).forEach { item ->
-                        results[item.type + "|" + item.id] = item
+                        val categorized = if (section == "Anime") item.copy(sourceCatalogName = "Anime · " + (item.sourceCatalogName ?: catalog.name)) else item
+                        results[categorized.type + "|" + categorized.id] = categorized
                     }
             }
         }
