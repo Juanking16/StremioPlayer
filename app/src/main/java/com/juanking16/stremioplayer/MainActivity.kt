@@ -362,8 +362,8 @@ private fun StremioPlayerApp() {
             }
             val visibleItems = metaItems.filter { item ->
                 when (activeSection) {
-                    "Películas" -> item.type == "movie"
-                    "Series" -> item.type == "series" && !isAnimeItem(item)
+                    "Películas" -> item.type.equals("movie", true)
+                    "Series" -> item.type.equals("series", true) && !isAnimeItem(item)
                     "Anime" -> isAnimeItem(item)
                     else -> true
                 }
