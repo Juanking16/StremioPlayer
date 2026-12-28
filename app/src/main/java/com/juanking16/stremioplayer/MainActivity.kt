@@ -427,9 +427,37 @@ private fun StremioPlayerApp() {
                                 item.poster?.let { AsyncImage(model = it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                                 Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF0080808)))))
                                 Text("✕", color = White, fontSize = 20.sp, modifier = Modifier.align(Alignment.TopEnd).clickable { selectedItem = null; streams = emptyList(); playingUrl = null }.padding(12.dp))
-                                Column(modifier = Modifier.align(Alignment.BottomStart).padding(14.dp)) {
+                                Column(modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                     Text(item.name, color = White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
                                     item.year?.let { Text(it, color = Muted, fontSize = 12.sp) }
+                                    Button(
+                                        onClick = {
+                                            val first = streams.firstOrNull()
+                                            if (first == null) {
+                                                status = if (item.type.equals("series", true) || item.type.equals("anime", true)) "Selecciona primero un capítulo." else "No hay fuentes de reproducción disponibles."
+                                            } else {
+                                                val directUrl = first.optString("url", "")
+                                                val hash = first.optString("infoHash", "")
+                                                if (directUrl.startsWith("http://") || directUrl.startsWith("https://")) {
+                                                    playingHeaders = first.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")?.toStringMap()
+                                                        ?: first.optJSONObject("headers")?.toStringMap()
+                                                        ?: emptyMap()
+                                                    playingUrl = directUrl
+                                                } else if (hash.isNotBlank() && showTorrentSources) {
+                                                    launchTask {
+                                                        status = "Conectando con la red torrent y descargando…"
+                                                        val file = TorrentEngine.downloadAndWait(context, first)
+                                                        playingUrl = Uri.fromFile(file).toString()
+                                                        status = "Descarga completada: ${file.name}"
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        enabled = streams.isNotEmpty() && !loading,
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
+                                    ) {
+                                        Text(if (selectedEpisode != null) "▶  REPRODUCIR S${selectedEpisode!!.season}:E${selectedEpisode!!.number}" else "▶  REPRODUCIR")
+                                    }
                                 }
                             }
                             item.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = White, fontSize = 13.sp) }
