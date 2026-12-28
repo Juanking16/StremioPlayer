@@ -25,6 +25,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -102,6 +103,11 @@ private fun StremioPlayerApp() {
     var playingUrl by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("Añade la URL del manifiesto de un complemento.") }
     var loading by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var showSettings by remember { mutableStateOf(false) }
+    val preferences = remember { context.getSharedPreferences("stremioplayer_settings", Context.MODE_PRIVATE) }
+    var autoPlay by remember { mutableStateOf(preferences.getBoolean("auto_play", true)) }
+    var showTorrentSources by remember { mutableStateOf(preferences.getBoolean("show_torrent_sources", true)) }
 
     fun launchTask(task: suspend () -> Unit) {
         scope.launch {
@@ -120,6 +126,34 @@ private fun StremioPlayerApp() {
             Text("STREMIOPLAYER", color = Purple, fontSize = 13.sp, letterSpacing = 3.sp, fontWeight = FontWeight.Bold)
             Text("Tus complementos.\nTu reproductor.", color = White, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
             Text("Instala complementos por URL. No hay proveedores preinstalados.", color = Muted, fontSize = 14.sp)
+            Button(onClick = { showSettings = !showSettings }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF393142))) {
+                Text(if (showSettings) "Cerrar ajustes" else "⚙ Ajustes")
+            }
+            if (showSettings) {
+                Column(modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Ajustes de reproducción", color = White, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Reproducción automática", color = White)
+                            Text("Iniciar el vídeo al abrir el reproductor", color = Muted, fontSize = 11.sp)
+                        }
+                        Switch(checked = autoPlay, onCheckedChange = {
+                            autoPlay = it
+                            preferences.edit().putBoolean("auto_play", it).apply()
+                        })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Mostrar fuentes torrent", color = White)
+                            Text("Mostrar fuentes que requieren descarga torrent", color = Muted, fontSize = 11.sp)
+                        }
+                        Switch(checked = showTorrentSources, onCheckedChange = {
+                            showTorrentSources = it
+                            preferences.edit().putBoolean("show_torrent_sources", it).apply()
+                        })
+                    }
+                }
+            }
 
             SectionTitle("1 · Administrar complementos")
             OutlinedTextField(
@@ -223,7 +257,26 @@ private fun StremioPlayerApp() {
                 Text("Selecciona «Explorar» en un complemento instalado.", color = Muted)
             }
 
-            if (selectedCatalog != null) SectionTitle("Películas y series")
+            if (selectedCatalog != null) {
+                SectionTitle("Buscar en " + selectedCatalog!!.name)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, modifier = Modifier.weight(1f), label = { Text("Nombre de película o serie") }, singleLine = true)
+                    Button(onClick = {
+                        val query = searchQuery.trim()
+                        if (query.isBlank()) status = "Escribe un título para buscar."
+                        else launchTask {
+                            val addon = selectedAddon ?: error("Selecciona primero un complemento.")
+                            val catalog = selectedCatalog ?: error("Selecciona primero un catálogo.")
+                            val result = withContext(Dispatchers.IO) { loadSearchItems(addon, catalog, query) }
+                            metaItems = result
+                            selectedItem = null
+                            streams = emptyList()
+                            status = "Búsqueda: " + result.size + " resultados para «" + query + "»."
+                        }
+                    }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text("Buscar") }
+                }
+                SectionTitle("Películas y series")
+            }
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -287,7 +340,7 @@ private fun StremioPlayerApp() {
                                 onClick = { playingUrl = url },
                                 colors = ButtonDefaults.buttonColors(containerColor = Purple)
                             ) { Text("Reproducir") }
-                        } else if (infoHash.isNotBlank()) {
+                        } else if (infoHash.isNotBlank() && showTorrentSources) {
                             Button(
                                 onClick = {
                                     launchTask {
@@ -310,7 +363,7 @@ private fun StremioPlayerApp() {
 
             if (playingUrl != null) {
                 SectionTitle("4 · Reproductor")
-                VideoPlayer(url = playingUrl!!)
+                VideoPlayer(url = playingUrl!!, autoPlay = autoPlay)
                 Button(onClick = { playingUrl = null }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF393142))) {
                     Text("Cerrar reproductor")
                 }
@@ -329,7 +382,7 @@ private fun SectionTitle(value: String) {
 }
 
 @Composable
-private fun VideoPlayer(url: String) {
+private fun VideoPlayer(url: String, autoPlay: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var playbackError by remember(url) { mutableStateOf<String?>(null) }
     val player = remember(url) {
@@ -342,7 +395,7 @@ private fun VideoPlayer(url: String) {
             })
             setMediaItem(MediaItem.fromUri(url))
             prepare()
-            playWhenReady = true
+            playWhenReady = autoPlay
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }
@@ -425,6 +478,28 @@ private fun loadMetaItems(addon: Addon, catalog: CatalogItem): List<CatalogItem>
         )
     }
     return result
+}
+
+private fun loadSearchItems(addon: Addon, catalog: CatalogRef, query: String): List<CatalogItem> {
+    val catalogId = Uri.encode(catalog.id)
+    val encodedQuery = Uri.encode(query)
+    val url = "${addon.baseUrl}/catalog/${catalog.type}/${catalogId}/search=${encodedQuery}.json"
+    val json = fetchJson(url)
+    val metas = json.optJSONArray("metas") ?: JSONArray()
+    return (0 until metas.length()).mapNotNull { index ->
+        val meta = metas.optJSONObject(index) ?: return@mapNotNull null
+        val id = meta.optString("id")
+        if (id.isBlank()) return@mapNotNull null
+        CatalogItem(
+            meta.optString("type", catalog.type),
+            id,
+            meta.optString("name", "Sin título"),
+            meta.optString("poster").takeIf { it.startsWith("https://") || it.startsWith("http://") },
+            meta.optString("description").takeIf { it.isNotBlank() },
+            meta.optString("releaseInfo").takeIf { it.isNotBlank() } ?: meta.optString("year").takeIf { it.isNotBlank() },
+            meta.optJSONArray("genres").toStringList()
+        )
+    }
 }
 
 private fun supportsStream(addon: Addon, item: CatalogItem): Boolean =
