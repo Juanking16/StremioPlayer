@@ -10,10 +10,10 @@ android {
 
     defaultConfig {
         applicationId = "com.juanking16.stremioplayer"
-        minSdk = 23
+        minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.4.0"
     }
 
     buildFeatures { compose = true }
@@ -39,5 +39,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("com.frostwire:jlibtorrent-android:2.1.3.5@aar")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
