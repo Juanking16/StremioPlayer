@@ -30,7 +30,7 @@ object TorrentEngine {
                 ?: buildMagnet(stream, hash)
             val root = File(context.filesDir, "torrent-media").apply { mkdirs() }
             val dir = File(root, hash).apply { mkdirs() }
-            session.download(magnet, dir)
+            session.download(magnet, dir, com.frostwire.jlibtorrent.swig.torrent_flags_t())
 
             val deadline = System.currentTimeMillis() + 3L * 60L * 60L * 1000L
             var foundMetadata = false
