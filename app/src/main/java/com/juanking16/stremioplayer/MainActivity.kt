@@ -521,7 +521,7 @@ private fun StremioPlayerApp() {
                                 .padding(horizontal = if (isLandscape) 12.dp else 18.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(modifier = Modifier.fillMaxWidth().height(if (isLandscape) 190.dp else 360.dp).background(Background, RoundedCornerShape(8.dp))) {
+                            Box(modifier = Modifier.fillMaxWidth().height(if (isLandscape) 150.dp else 360.dp).background(Background, RoundedCornerShape(8.dp))) {
                                 item.poster?.let { AsyncImage(model = it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                                 Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF0080808)))))
                                 Text("✕", color = White, fontSize = 20.sp, modifier = Modifier.align(Alignment.TopEnd).clickable { selectedItem = null; streams = emptyList(); playingUrl = null }.padding(12.dp))
@@ -728,8 +728,10 @@ private fun StremioPlayerApp() {
                 )
             }
 
-            Text(status, color = Muted, fontSize = 12.sp)
-            Text("STREMIOPLAYER · EXPERIENCIA CINEMATOGRÁFICA 0.5.0", color = Muted, fontSize = 11.sp)
+            if (!isLandscape) {
+                Text(status, color = Muted, fontSize = 12.sp)
+                Text("STREMIOPLAYER · EXPERIENCIA CINEMATOGRÁFICA 0.5.0", color = Muted, fontSize = 11.sp)
+            }
         }
     }
 }
@@ -743,7 +745,7 @@ private fun SectionTitle(value: String) {
 @Composable
 private fun CatalogPosterCard(item: CatalogItem, landscape: Boolean, onClick: () -> Unit) {
     Column(
-        modifier = Modifier.width(148.dp).clickable(onClick = onClick),
+        modifier = Modifier.width(if (landscape) 132.dp else 148.dp).clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         AsyncImage(
