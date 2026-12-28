@@ -561,7 +561,7 @@ private fun loadPagedMetas(addon: Addon, type: String, catalogId: String, query:
                 meta.optString("poster").takeIf { it.startsWith("https://") || it.startsWith("http://") },
                 meta.optString("description").takeIf { it.isNotBlank() },
                 meta.optString("releaseInfo").takeIf { it.isNotBlank() } ?: meta.optString("year").takeIf { it.isNotBlank() },
-                meta.optJSONArray("genres").toStringList(), catalogName
+                meta.optJSONArray("genres").toStringList(), catalogName, addon.id
             )
         }
     }
