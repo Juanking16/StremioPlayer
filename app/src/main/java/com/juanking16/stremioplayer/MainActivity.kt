@@ -9,7 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,12 +65,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-private val Background = Color(0xFF0B0912)
-private val Panel = Color(0xFF171321)
-private val Purple = Color(0xFF9B6DFF)
-private val PurpleDeep = Color(0xFF4D267D)
-private val SurfaceSoft = Color(0xFF211B2D)
-private val Muted = Color(0xFFB9B2C9)
+private val Background = Color(0xFF080808)
+private val Panel = Color(0xFF181818)
+private val Purple = Color(0xFFE50914)
+private val PurpleDeep = Color(0xFF831010)
+private val SurfaceSoft = Color(0xFF202020)
+private val Muted = Color(0xFFB3B3B3)
 private val White = Color.White
 private val http = OkHttpClient.Builder()
     .connectTimeout(15, TimeUnit.SECONDS)
@@ -94,7 +96,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StremioPlayerApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -138,20 +139,28 @@ private fun StremioPlayerApp() {
                         Text("S", color = White, fontSize = 20.sp, fontWeight = FontWeight.Black)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text("STREMIO", color = White, fontSize = 17.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Black)
-                        Text("PLAYER", color = Purple, fontSize = 10.sp, letterSpacing = 4.sp, fontWeight = FontWeight.Bold)
+                        Text("NETFLIX", color = Purple, fontSize = 21.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Black)
+                        Text("STREMIO PLAYER", color = Muted, fontSize = 8.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Button(onClick = { showSettings = !showSettings }, colors = ButtonDefaults.buttonColors(containerColor = SurfaceSoft), border = BorderStroke(1.dp, Color(0xFF393044))) {
                     Text(if (showSettings) "✕" else "⚙", color = White, fontSize = 17.sp)
                 }
             }
-            Column(modifier = Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF34234D), Color(0xFF171321), Color(0xFF111019))), RoundedCornerShape(22.dp)).border(1.dp, Color(0xFF4A3765), RoundedCornerShape(22.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("TU CINE, A TU MANERA", color = Color(0xFFD6C1FF), fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
-                Text("Descubre algo\nque valga la pena ver.", color = White, fontSize = 27.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold)
-                Text("Películas · Series · Anime", color = Muted, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${addons.size} complementos instalados", color = White, fontSize = 11.sp, modifier = Modifier.background(Color(0x553D2D55), RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
+            Box(modifier = Modifier.fillMaxWidth().height(300.dp).background(Panel, RoundedCornerShape(4.dp))) {
+                val featured = selectedItem ?: metaItems.firstOrNull()
+                featured?.poster?.let { poster ->
+                    AsyncImage(model = poster, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEE080808)))))
+                Column(modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("STREMIOPLAYER ORIGINAL", color = Color(0xFFE50914), fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Black)
+                    Text(featured?.name ?: "Películas y series", color = White, fontSize = 27.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2)
+                    Text(featured?.description?.takeIf { it.isNotBlank() } ?: "Descubre contenido de tus complementos.", color = White, fontSize = 12.sp, maxLines = 2)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { featured?.let { selectedItem = it } }, enabled = featured != null, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text("▶  Explorar") }
+                        Text("${addons.size} complementos", color = White, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                    }
                 }
             }
             if (showSettings) {
@@ -285,26 +294,28 @@ private fun StremioPlayerApp() {
                 }
             }
             if (catalogItems.isNotEmpty()) {
-                catalogItems.forEach { item ->
-                    Button(
-                        onClick = {
-                            selectedCatalog = CatalogRef(item.type, item.id, item.name)
-                            selectedItem = null
-                            streams = emptyList()
-                            launchTask {
-                                val result = withContext(Dispatchers.IO) {
-                                    loadMetaItems(selectedAddon ?: return@withContext emptyList(), item)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(catalogItems) { item ->
+                        Button(
+                            onClick = {
+                                selectedCatalog = CatalogRef(item.type, item.id, item.name)
+                                selectedAddon = addons.firstOrNull { it.catalogs.any { c -> c.id == item.id && c.type == item.type && c.name == item.name } }
+                                    ?: catalogSources["${addons.firstOrNull { a -> a.catalogs.any { c -> c.id == item.id && c.type == item.type && c.name == item.name } }?.id.orEmpty()}|${item.type}|${item.id}|${item.name}"]
+                                selectedItem = null
+                                streams = emptyList()
+                                launchTask {
+                                    val source = selectedAddon ?: error("No se pudo identificar el complemento de este catálogo.")
+                                    val result = withContext(Dispatchers.IO) { loadMetaItems(source, item) }
+                                    metaItems = result
+                                    status = "Títulos encontrados: ${result.size}"
                                 }
-                                metaItems = result
-                                status = "Resultados: ${result.size}"
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Panel)
-                    ) { Text("${item.name}  ·  ${item.type}", color = White) }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = if (selectedCatalog?.id == item.id) Purple else Panel)
+                        ) { Text(item.name, color = White, maxLines = 1) }
+                    }
                 }
             } else {
-                Text("Selecciona «Explorar» en un complemento instalado.", color = Muted)
+                Text("Abre Ajustes para instalar o gestionar complementos.", color = Muted)
             }
 
             if (selectedCatalog != null) {
@@ -327,24 +338,25 @@ private fun StremioPlayerApp() {
                 }
                 SectionTitle("RESULTADOS")
             }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                metaItems.filter { item ->
-                    when (activeSection) {
-                        "Películas" -> item.type == "movie"
-                        "Series" -> item.type == "series" && !item.genres.any { it.contains("anime", true) }
-                        "Anime" -> item.genres.any { it.contains("anime", true) } || item.name.contains("anime", true) || item.type == "anime"
-                        else -> true
-                    }
-                }.forEach { item ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth(0.48f)
-                            .background(Panel, RoundedCornerShape(12.dp))
-                            .clickable {
+            val visibleItems = metaItems.filter { item ->
+                when (activeSection) {
+                    "Películas" -> item.type == "movie"
+                    "Series" -> item.type == "series" && !item.genres.any { it.contains("anime", true) }
+                    "Anime" -> item.genres.any { it.contains("anime", true) } || item.name.contains("anime", true) || item.type == "anime"
+                    else -> true
+                }
+            }
+            if (visibleItems.isNotEmpty()) {
+                SectionTitle(when (activeSection) {
+                    "Películas" -> "PELÍCULAS"
+                    "Series" -> "SERIES"
+                    "Anime" -> "ANIME"
+                    else -> "RECOMENDADOS PARA TI"
+                })
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(visibleItems) { item ->
+                        Column(
+                            modifier = Modifier.width(132.dp).clickable {
                                 selectedItem = item
                                 launchTask {
                                     val compatible = addons.filter { supportsStream(it, item) }
@@ -358,20 +370,17 @@ private fun StremioPlayerApp() {
                                     streams = found
                                     status = if (found.isEmpty()) "No hay fuentes para ${item.name}. El catálogo puede no tener proveedor de reproducción compatible." else "Fuentes encontradas: ${found.size}"
                                 }
-                            }
-                            .padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AsyncImage(
-                            model = item.poster,
-                            contentDescription = "Portada de ${item.name}",
-                            modifier = Modifier.fillMaxWidth().height(230.dp).background(Color(0xFF292333), RoundedCornerShape(8.dp)),
-                            contentScale = ContentScale.Crop
-                        )
-                        Text(item.name, color = White, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                        item.year?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, fontSize = 11.sp) }
+                            },
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AsyncImage(model = item.poster, contentDescription = "Portada de ${item.name}", modifier = Modifier.fillMaxWidth().height(195.dp).background(Panel, RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop)
+                            Text(item.name, color = White, fontWeight = FontWeight.SemiBold, maxLines = 2, fontSize = 12.sp)
+                            item.year?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, fontSize = 10.sp) }
+                        }
                     }
                 }
+            } else if (metaItems.isEmpty()) {
+                Text("Selecciona un catálogo para cargar películas y series.", color = Muted, fontSize = 12.sp)
             }
             if (selectedItem != null) {
                 SectionTitle("DETALLES")
@@ -443,7 +452,7 @@ private fun StremioPlayerApp() {
             }
 
             Text(status, color = Muted, fontSize = 12.sp)
-            Text("StremioPlayer · 0.4.0", color = Muted, fontSize = 11.sp)
+            Text("STREMIOPLAYER · EXPERIENCIA CINEMATOGRÁFICA 0.5.0", color = Muted, fontSize = 11.sp)
         }
     }
 }
