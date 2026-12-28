@@ -463,7 +463,7 @@ private fun StremioPlayerApp() {
 @Composable
 private fun SectionTitle(value: String) {
     Spacer(Modifier.height(6.dp))
-    Text(value, color = Color(0xFFC5A8FF), fontSize = 11.sp, letterSpacing = 1.7.sp, fontWeight = FontWeight.Bold)
+    Text(value, color = Color(0xFFE50914), fontSize = 11.sp, letterSpacing = 1.7.sp, fontWeight = FontWeight.Bold)
 }
 
 @Composable
