@@ -57,6 +57,9 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -113,6 +116,7 @@ private fun StremioPlayerApp() {
     var selectedItem by remember { mutableStateOf<CatalogItem?>(null) }
     var streams by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var playingUrl by remember { mutableStateOf<String?>(null) }
+    var playingHeaders by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var status by remember { mutableStateOf("Añade la URL del manifiesto de un complemento.") }
     var loading by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -421,7 +425,12 @@ private fun StremioPlayerApp() {
                                     Text(title, color = White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     Text(stream.optString("_addonName", stream.optString("name", "Complemento")), color = Muted, fontSize = 11.sp)
                                     if (url.startsWith("http://") || url.startsWith("https://")) {
-                                        Button(onClick = { playingUrl = url }, colors = ButtonDefaults.buttonColors(containerColor = Purple), modifier = Modifier.fillMaxWidth()) { Text("▶  Reproducir") }
+                                        Button(onClick = {
+                                            playingHeaders = stream.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")?.toStringMap()
+                                                ?: stream.optJSONObject("headers")?.toStringMap()
+                                                ?: emptyMap()
+                                            playingUrl = url
+                                        }, colors = ButtonDefaults.buttonColors(containerColor = Purple), modifier = Modifier.fillMaxWidth()) { Text("▶  Reproducir") }
                                     } else if (infoHash.isNotBlank() && showTorrentSources) {
                                         Button(onClick = { launchTask {
                                             status = "Conectando con la red torrent y descargando…"
@@ -434,7 +443,7 @@ private fun StremioPlayerApp() {
                             }
                             if (playingUrl != null) {
                                 Text("REPRODUCTOR", color = Color(0xFFFF5252), fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
-                                VideoPlayer(url = playingUrl!!, autoPlay = autoPlay)
+                                VideoPlayer(url = playingUrl!!, autoPlay = autoPlay, headers = playingHeaders)
                                 Button(onClick = { playingUrl = null }, colors = ButtonDefaults.buttonColors(containerColor = SurfaceSoft), modifier = Modifier.fillMaxWidth()) { Text("Cerrar reproductor") }
                             }
                         }
@@ -455,12 +464,15 @@ private fun SectionTitle(value: String) {
 }
 
 @Composable
-private fun VideoPlayer(url: String, autoPlay: Boolean) {
+private fun VideoPlayer(url: String, autoPlay: Boolean, headers: Map<String, String> = emptyMap()) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var playbackError by remember(url) { mutableStateOf<String?>(null) }
     val player = remember(url) {
         val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
-        ExoPlayer.Builder(context, renderers).build().apply {
+        val httpFactory = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        ExoPlayer.Builder(context, renderers).setMediaSourceFactory(mediaSourceFactory).build().apply {
             addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
                     playbackError = "Error ${error.errorCodeName}: ${error.message ?: "No se pudo decodificar el vídeo"}"
@@ -612,7 +624,7 @@ private fun searchAcrossAddons(addons: List<Addon>, query: String, section: Stri
 }
 
 private fun isAnimeItem(item: CatalogItem): Boolean =
-    item.type.equals("anime", true) || item.genres.any { it.contains("anime", true) } ||
+    item.type.equals("anime", true) || item.genres.any { it.contains("anime", true) || it.contains("animation", true) } ||
         item.sourceCatalogName.orEmpty().let { it.contains("anime", true) || it.contains("animé", true) }
 
 private fun loadSearchItems(addon: Addon, catalog: CatalogRef, query: String): List<CatalogItem> {
@@ -639,6 +651,11 @@ private fun loadSearchItems(addon: Addon, catalog: CatalogRef, query: String): L
 
 private fun supportsStream(addon: Addon, item: CatalogItem): Boolean =
     item.type in addon.streamTypes && (addon.streamIdPrefixes.isEmpty() || addon.streamIdPrefixes.any { item.id.startsWith(it) })
+
+private fun JSONObject?.toStringMap(): Map<String, String> {
+    if (this == null) return emptyMap()
+    return keys().asSequence().mapNotNull { key -> optString(key).takeIf { it.isNotBlank() }?.let { key to it } }.toMap()
+}
 
 private fun JSONArray?.toStringList(): List<String> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
