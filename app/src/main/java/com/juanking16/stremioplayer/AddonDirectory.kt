@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -292,7 +293,7 @@ private fun fetchDirectoryPage(
     val params = mutableListOf<String>()
     if (query.isNotBlank() && !rising) params += "search=" + enc(query)
     if (category.isNotBlank()) params += "category=" + enc(category)
-    params += "nsfw=" + if (includeNsfw) "include" else "exclude"
+    if (!includeNsfw) params += "nsfw=exclude"
     if (rising) params += "limit=30"
     else {
         params += "limit=30"
