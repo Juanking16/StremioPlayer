@@ -87,7 +87,7 @@ private data class Addon(
     val streamTypes: List<String>,
     val streamIdPrefixes: List<String>
 )
-private data class CatalogItem(val type: String, val id: String, val name: String, val poster: String?, val description: String? = null, val year: String? = null, val genres: List<String> = emptyList(), val sourceCatalogName: String? = null)
+private data class CatalogItem(val type: String, val id: String, val name: String, val poster: String?, val description: String? = null, val year: String? = null, val genres: List<String> = emptyList(), val sourceCatalogName: String? = null, val sourceAddonId: String? = null)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -276,7 +276,7 @@ private fun StremioPlayerApp() {
                 else launchTask {
                     val loaded = withContext(Dispatchers.IO) {
                         addons.flatMap { addon -> addon.catalogs.map { catalog ->
-                            addon to CatalogItem(catalog.type, catalog.id, catalog.name, null)
+                            addon to CatalogItem(catalog.type, catalog.id, catalog.name, null, sourceCatalogName = catalog.name, sourceAddonId = addon.id)
                         } }
                     }
                     catalogItems = loaded.map { it.second }
@@ -302,8 +302,7 @@ private fun StremioPlayerApp() {
                         Button(
                             onClick = {
                                 selectedCatalog = CatalogRef(item.type, item.id, item.name)
-                                selectedAddon = addons.firstOrNull { it.catalogs.any { c -> c.id == item.id && c.type == item.type && c.name == item.name } }
-                                    ?: catalogSources["${addons.firstOrNull { a -> a.catalogs.any { c -> c.id == item.id && c.type == item.type && c.name == item.name } }?.id.orEmpty()}|${item.type}|${item.id}|${item.name}"]
+                                selectedAddon = addons.firstOrNull { it.id == item.sourceAddonId }
                                 selectedItem = null
                                 streams = emptyList()
                                 launchTask {
