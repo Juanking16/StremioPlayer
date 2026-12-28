@@ -69,6 +69,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.text.Normalizer
 
 private val Background = Color(0xFF080808)
 private val Panel = Color(0xFF181818)
@@ -469,15 +470,22 @@ private fun SectionTitle(value: String) {
 private fun VideoPlayer(url: String, autoPlay: Boolean, headers: Map<String, String> = emptyMap()) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var playbackError by remember(url) { mutableStateOf<String?>(null) }
-    val player = remember(url) {
+    val player = remember(url, headers) {
         val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
-        val httpFactory = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(20_000)
+            .setReadTimeoutMs(30_000)
+            .setDefaultRequestProperties(headers)
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
         ExoPlayer.Builder(context, renderers).setMediaSourceFactory(mediaSourceFactory).build().apply {
             addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
-                    playbackError = "Error ${error.errorCodeName}: ${error.message ?: "No se pudo decodificar el vídeo"}"
+                    val detail = error.cause?.message?.takeIf { it.isNotBlank() }
+                        ?: error.message?.takeIf { it.isNotBlank() }
+                        ?: "El dispositivo no pudo abrir o decodificar esta fuente."
+                    playbackError = "${error.errorCodeName}: $detail"
                 }
             })
             val lowerUrl = url.substringBefore("?").lowercase()
@@ -503,6 +511,7 @@ private fun VideoPlayer(url: String, autoPlay: Boolean, headers: Map<String, Str
                 setKeepContentOnPlayerReset(true)
                 setShutterBackgroundColor(android.graphics.Color.BLACK)
             } },
+            update = { it.player = player },
             modifier = Modifier.fillMaxWidth().height(220.dp)
         )
         playbackError?.let { Text(it, color = Color(0xFFFF8A8A), fontSize = 12.sp) }
@@ -605,27 +614,69 @@ private fun isAnimeCatalog(catalog: CatalogRef): Boolean =
     catalog.type.contains("anime", true) || catalog.name.contains("anime", true) ||
         catalog.name.contains("animé", true) || catalog.id.contains("anime", true)
 
-private fun searchAcrossAddons(addons: List<Addon>, query: String, section: String): List<CatalogItem> {
-    val results = linkedMapOf<String, CatalogItem>()
-    addons.forEach { addon ->
-        addon.catalogs.forEach { catalog ->
-            val animeCatalog = isAnimeCatalog(catalog)
-            val shouldSearch = when (section) {
-                "Películas" -> catalog.type.equals("movie", true)
-                "Series" -> catalog.type.equals("series", true)
-                "Anime" -> animeCatalog || catalog.type.equals("series", true) || catalog.type.equals("movie", true) || catalog.type.equals("anime", true)
-                else -> catalog.type.equals("movie", true) || catalog.type.equals("series", true) || catalog.type.equals("anime", true) || animeCatalog
-            }
-            if (!shouldSearch) return@forEach
-            if (catalog.extras.isNotEmpty() && catalog.extras.none { it.name.equals("search", true) }) return@forEach
-            runCatching { loadPagedMetas(addon, catalog.type, catalog.id, query, catalog.name) }
-                .getOrDefault(emptyList()).forEach { item ->
-                    val tagged = if (animeCatalog) item.copy(sourceCatalogName = "Anime · " + (item.sourceCatalogName ?: catalog.name)) else item
-                    if (section != "Anime" || isAnimeItem(tagged)) results[addon.id + "|" + tagged.type + "|" + tagged.id] = tagged
-                }
+private fun normalizeSearchText(value: String): String =
+    Normalizer.normalize(value.lowercase(), Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .filter { it.isLetterOrDigit() }
+
+private fun editDistance(left: String, right: String): Int {
+    if (left.isEmpty()) return right.length
+    if (right.isEmpty()) return left.length
+    var previous = IntArray(right.length + 1) { it }
+    for (i in left.indices) {
+        val current = IntArray(right.length + 1)
+        current[0] = i + 1
+        for (j in right.indices) {
+            val cost = if (left[i] == right[j]) 0 else 1
+            current[j + 1] = minOf(current[j] + 1, previous[j + 1] + 1, previous[j] + cost)
         }
+        previous = current
     }
-    return results.values.toList()
+    return previous[right.length]
+}
+
+private fun titleSimilarity(query: String, title: String): Double {
+    val q = normalizeSearchText(query)
+    val t = normalizeSearchText(title)
+    if (q.isBlank() || t.isBlank()) return 0.0
+    return 1.0 - editDistance(q, t).toDouble() / maxOf(q.length, t.length)
+}
+
+private fun searchAcrossAddons(addons: List<Addon>, query: String, section: String): List<CatalogItem> {
+    fun searchTerm(term: String): List<CatalogItem> {
+        val results = linkedMapOf<String, CatalogItem>()
+        addons.forEach { addon ->
+            addon.catalogs.forEach catalogLoop@ { catalog ->
+                val animeCatalog = isAnimeCatalog(catalog)
+                val shouldSearch = when (section) {
+                    "Películas" -> catalog.type.equals("movie", true)
+                    "Series" -> catalog.type.equals("series", true)
+                    "Anime" -> animeCatalog || catalog.type.equals("series", true) ||
+                        catalog.type.equals("movie", true) || catalog.type.equals("anime", true)
+                    else -> catalog.type.equals("movie", true) || catalog.type.equals("series", true) ||
+                        catalog.type.equals("anime", true) || animeCatalog
+                }
+                if (!shouldSearch) return@catalogLoop
+                if (catalog.extras.isNotEmpty() && catalog.extras.none { it.name.equals("search", true) }) return@catalogLoop
+                runCatching { loadPagedMetas(addon, catalog.type, catalog.id, term, catalog.name) }
+                    .getOrDefault(emptyList()).forEach { item ->
+                        val tagged = if (animeCatalog) item.copy(sourceCatalogName = "Anime · " + (item.sourceCatalogName ?: catalog.name)) else item
+                        if (section != "Anime" || isAnimeItem(tagged)) results[addon.id + "|" + tagged.type + "|" + tagged.id] = tagged
+                    }
+            }
+        }
+        return results.values.toList()
+    }
+
+    val exact = searchTerm(query)
+    if (exact.isNotEmpty() || query.length < 5) return exact
+    // Generic typo fallback: query a shorter prefix, then rank titles by edit distance.
+    val prefixLength = (query.length - 3).coerceAtLeast(3)
+    return searchTerm(query.take(prefixLength))
+        .map { it to titleSimilarity(query, it.name) }
+        .filter { (_, score) -> score >= 0.58 }
+        .sortedByDescending { it.second }
+        .map { it.first }
 }
 
 private fun isAnimeItem(item: CatalogItem): Boolean =
