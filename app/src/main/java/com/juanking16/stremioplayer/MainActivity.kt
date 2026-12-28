@@ -99,6 +99,7 @@ private fun StremioPlayerApp() {
     var selectedAddon by remember { mutableStateOf<Addon?>(null) }
     var selectedCatalog by remember { mutableStateOf<CatalogRef?>(null) }
     var catalogItems by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
+    var catalogSources by remember { mutableStateOf<Map<String, Addon>>(emptyMap()) }
     var metaItems by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
     var selectedItem by remember { mutableStateOf<CatalogItem?>(null) }
     var streams by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -237,6 +238,24 @@ private fun StremioPlayerApp() {
             }
 
             SectionTitle("2 · Catálogos")
+            Button(onClick = {
+                if (addons.isEmpty()) status = "Instala al menos un complemento."
+                else launchTask {
+                    val loaded = withContext(Dispatchers.IO) {
+                        addons.flatMap { addon -> addon.catalogs.map { catalog ->
+                            addon to CatalogItem(catalog.type, catalog.id, catalog.name, null)
+                        } }
+                    }
+                    catalogItems = loaded.map { it.second }
+                    catalogSources = loaded.associate { (addon, item) -> "${addon.id}|${item.type}|${item.id}|${item.name}" to addon }
+                    selectedAddon = null
+                    selectedCatalog = null
+                    metaItems = emptyList()
+                    status = "Catálogos detectados: ${loaded.size} en ${addons.size} complementos."
+                }
+            }, enabled = !loading && addons.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Purple), modifier = Modifier.fillMaxWidth()) {
+                Text("Explorar catálogos de todos los complementos")
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("Todo", "Películas", "Series", "Anime").forEach { section ->
                     Button(onClick = { activeSection = section }, colors = ButtonDefaults.buttonColors(containerColor = if (activeSection == section) Purple else Panel), modifier = Modifier.weight(1f)) {
