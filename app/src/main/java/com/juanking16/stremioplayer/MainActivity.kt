@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,6 +106,7 @@ private fun StremioPlayerApp() {
     var status by remember { mutableStateOf("Añade la URL del manifiesto de un complemento.") }
     var loading by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var activeSection by remember { mutableStateOf("Todo") }
     var showSettings by remember { mutableStateOf(false) }
     val preferences = remember { context.getSharedPreferences("stremioplayer_settings", Context.MODE_PRIVATE) }
     var autoPlay by remember { mutableStateOf(preferences.getBoolean("auto_play", true)) }
@@ -234,6 +237,13 @@ private fun StremioPlayerApp() {
             }
 
             SectionTitle("2 · Catálogos")
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Todo", "Películas", "Series", "Anime").forEach { section ->
+                    Button(onClick = { activeSection = section }, colors = ButtonDefaults.buttonColors(containerColor = if (activeSection == section) Purple else Panel), modifier = Modifier.weight(1f)) {
+                        Text(section, color = White, fontSize = 10.sp)
+                    }
+                }
+            }
             if (catalogItems.isNotEmpty()) {
                 catalogItems.forEach { item ->
                     Button(
@@ -282,7 +292,14 @@ private fun StremioPlayerApp() {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                metaItems.forEach { item ->
+                metaItems.filter { item ->
+                    when (activeSection) {
+                        "Películas" -> item.type == "movie"
+                        "Series" -> item.type == "series" && !item.genres.any { it.contains("anime", true) }
+                        "Anime" -> item.genres.any { it.contains("anime", true) } || item.name.contains("anime", true) || item.type == "anime"
+                        else -> true
+                    }
+                }.forEach { item ->
                     Column(
                         modifier = Modifier
                             .fillMaxWidth(0.48f)
@@ -318,9 +335,17 @@ private fun StremioPlayerApp() {
             }
             if (selectedItem != null) {
                 SectionTitle("Ficha")
-                Text(selectedItem!!.name, color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                selectedItem!!.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, fontSize = 13.sp) }
-                selectedItem!!.genres.takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), color = Purple, fontSize = 12.sp) }
+                Box(modifier = Modifier.fillMaxWidth().height(230.dp).background(Panel, RoundedCornerShape(14.dp))) {
+                    selectedItem!!.poster?.let { poster ->
+                        AsyncImage(model = poster, contentDescription = null, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.28f }, contentScale = ContentScale.Crop)
+                    }
+                    Column(modifier = Modifier.fillMaxSize().background(Color(0x990B0912), RoundedCornerShape(14.dp)).padding(16.dp), verticalArrangement = Arrangement.Bottom) {
+                        Text(selectedItem!!.name, color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        selectedItem!!.year?.let { Text(it, color = Muted, fontSize = 12.sp) }
+                        selectedItem!!.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = White, fontSize = 12.sp, maxLines = 4) }
+                        selectedItem!!.genres.takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), color = Purple, fontSize = 12.sp) }
+                    }
+                }
             }
 
             if (selectedItem != null) {
@@ -363,7 +388,15 @@ private fun StremioPlayerApp() {
 
             if (playingUrl != null) {
                 SectionTitle("4 · Reproductor")
-                VideoPlayer(url = playingUrl!!, autoPlay = autoPlay)
+                Box(modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        selectedItem?.poster?.let { poster ->
+                            AsyncImage(model = poster, contentDescription = "Portada de fondo", modifier = Modifier.fillMaxWidth().height(110.dp).graphicsLayer { alpha = 0.72f }, contentScale = ContentScale.Crop)
+                        }
+                        selectedItem?.let { Text(it.name, color = White, fontWeight = FontWeight.Bold) }
+                        VideoPlayer(url = playingUrl!!, autoPlay = autoPlay)
+                    }
+                }
                 Button(onClick = { playingUrl = null }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF393142))) {
                     Text("Cerrar reproductor")
                 }
