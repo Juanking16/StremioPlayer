@@ -432,7 +432,8 @@ private fun StremioPlayerApp() {
                                     item.year?.let { Text(it, color = Muted, fontSize = 12.sp) }
                                     Button(
                                         onClick = {
-                                            val first = streams.firstOrNull()
+                                            val first = streams.firstOrNull { it.optString("url").startsWith("http://") || it.optString("url").startsWith("https://") }
+                                                ?: streams.firstOrNull { it.optString("infoHash").isNotBlank() && showTorrentSources }
                                             if (first == null) {
                                                 status = if (item.type.equals("series", true) || item.type.equals("anime", true)) "Selecciona primero un capítulo." else "No hay fuentes de reproducción disponibles."
                                             } else {
@@ -450,6 +451,8 @@ private fun StremioPlayerApp() {
                                                         playingUrl = Uri.fromFile(file).toString()
                                                         status = "Descarga completada: ${file.name}"
                                                     }
+                                                } else {
+                                                    status = "La fuente seleccionada no tiene un enlace reproducible compatible."
                                                 }
                                             }
                                         },
